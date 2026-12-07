@@ -101,8 +101,9 @@ La migración de lotes crea un lote de apertura con el stock y las fechas que ya
 
 1. Sube el proyecto a un repositorio Git y crea un Blueprint usando `render.yaml`.
 2. El Blueprint instala `backend/requirements.txt`, recopila estáticos del admin, aplica migraciones, actualiza las categorías al catálogo de productos del mar y ejecuta `gunicorn config.wsgi:application`. Los productos de categorías anteriores se reclasifican por nombre; si no se reconoce su tipo, quedan en "Otros productos del mar".
-3. Configura `DATABASE_URL` con la URL Neon y `FRONTEND_URL` con el origen exacto de Cloudflare Pages (por ejemplo, `https://el-ballenato.pages.dev`). Render genera `SECRET_KEY` desde el Blueprint. `ALLOWED_HOSTS` y `DEBUG` también están especificados en `render.yaml`.
-4. El health check está en `/health`.
+3. El Blueprint fija el servicio web en el plan Free. Este plan no tiene costo, pero se suspende tras inactividad y puede tardar en despertar. No cambies el plan ni agregues una base de datos de Render; la base de datos es Neon.
+4. Configura `DATABASE_URL` con la URL Neon y `FRONTEND_URL` con el origen exacto de Cloudflare Pages (por ejemplo, `https://el-ballenato.pages.dev`). Render genera `SECRET_KEY` desde el Blueprint. `ALLOWED_HOSTS` y `DEBUG` también están especificados en `render.yaml`.
+5. El health check está en `/health`.
 
 ### Cloudflare Pages
 
