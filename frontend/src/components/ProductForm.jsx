@@ -2,23 +2,21 @@ import { useEffect, useState } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 
 const empty = {
-  nombre: "", descripcion: "", categoryId: "", unidadMedida: "Kilogramos (Kg)",
-  stockMinimo: "10", proveedor: "",
+  nombre: "", descripcion: "", unidadMedida: "Kilogramos (Kg)", stockMinimo: "10", proveedor: "",
 };
 const fieldClass = "mt-2 w-full rounded-xl border border-[#34445c] bg-[#0f1a2e] px-3.5 py-3 text-sm text-[#edf5ff] placeholder:text-[#61738d]";
 
-export default function ProductForm({ categories, initial, onSubmit, onCancel, saving }) {
+export default function ProductForm({ initial, onSubmit, onCancel, saving }) {
   const [form, setForm] = useState(empty);
   const [advanced, setAdvanced] = useState(false);
 
   useEffect(() => {
     if (initial) setForm({
       ...empty, ...initial,
-      categoryId: initial.categoryId || initial.category?.id || "",
       stockMinimo: String(initial.stockMinimo ?? 0),
     });
     else setForm(empty);
-  }, [initial, categories]);
+  }, [initial]);
 
   function change(event) {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
@@ -28,7 +26,6 @@ export default function ProductForm({ categories, initial, onSubmit, onCancel, s
     event.preventDefault();
     onSubmit({
       nombre: form.nombre.trim(),
-      categoryId: form.categoryId,
       unidadMedida: form.unidadMedida,
       stockMinimo: Number(form.stockMinimo),
       descripcion: form.descripcion || null,
@@ -42,17 +39,6 @@ export default function ProductForm({ categories, initial, onSubmit, onCancel, s
         Nombre de la materia prima
         <input className={fieldClass} name="nombre" required maxLength="120" placeholder="Ej. Pulpo entero" value={form.nombre} onChange={change} />
         <span className="mt-1.5 block text-[10px] font-normal text-[#8193ac]">Escribe el nombre tal como lo identificas en bodega.</span>
-      </label>
-
-      <label className="block text-xs font-semibold text-[#d9e3f0]">
-        Categoría de producto del mar
-        <span className="relative block">
-          <select className={`${fieldClass} appearance-none pr-10`} name="categoryId" required value={form.categoryId} onChange={change}>
-            <option value="">Selecciona una categoría</option>
-            {categories.map((category) => <option key={category.id} value={category.id}>{category.nombre}</option>)}
-          </select>
-          <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#91a4bc]" />
-        </span>
       </label>
 
       <label className="block text-xs font-semibold text-[#d9e3f0]">
@@ -92,7 +78,7 @@ export default function ProductForm({ categories, initial, onSubmit, onCancel, s
 
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onCancel} className="rounded-xl border border-[#34445c] px-4 py-2.5 text-sm text-[#aebed2]">Cancelar</button>
-        <button disabled={saving || !categories.length} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0788d1] to-[#13aee8] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">
+        <button disabled={saving} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0788d1] to-[#13aee8] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">
           <Check size={17} />{saving ? "Guardando..." : "Guardar materia prima"}
         </button>
       </div>
@@ -100,7 +86,7 @@ export default function ProductForm({ categories, initial, onSubmit, onCancel, s
   );
 }
 
-export function ProductDialog({ categories, initial, onSubmit, onClose, saving }) {
+export function ProductDialog({ initial, onSubmit, onClose, saving }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#050b17]/80 p-4 backdrop-blur-sm" onMouseDown={(event) => {
       if (event.target === event.currentTarget && !saving) onClose();
@@ -114,7 +100,7 @@ export function ProductDialog({ categories, initial, onSubmit, onClose, saving }
           </div>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-lg border border-[#34445c] p-2 text-[#91a4bc] hover:text-white"><X size={18} /></button>
         </div>
-        <ProductForm categories={categories} initial={initial} onSubmit={onSubmit} onCancel={onClose} saving={saving} />
+        <ProductForm initial={initial} onSubmit={onSubmit} onCancel={onClose} saving={saving} />
       </section>
     </div>
   );

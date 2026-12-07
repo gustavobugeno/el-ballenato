@@ -1,23 +1,15 @@
 from django.contrib import admin
 
-from .models import Batch, Category, Movement, Product
-
-
-@admin.register(Category)
-class CategoryAdmin(admin.ModelAdmin):
-    list_display = ["nombre", "created_at"]
-    search_fields = ["nombre"]
+from .models import Batch, Movement, Product
 
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
     list_display = [
         "nombre",
-        "category",
         "stock_actual",
         "stock_minimo",
     ]
-    list_filter = ["category"]
     search_fields = ["nombre", "proveedor"]
 
 

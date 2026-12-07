@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowDownUp, Package, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import Swal from "sweetalert2";
@@ -14,22 +14,14 @@ const dateText = (date) => date ? new Date(`${date.slice(0, 10)}T00:00:00`).toLo
 export default function InventoryPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
-  const [categoryId, setCategoryId] = useState("");
   const [status, setStatus] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
-  const [categories, setCategories] = useState([]);
   const [dialog, setDialog] = useState(null);
   const [saving, setSaving] = useState(false);
   const { data: products, loading, error, reload } = useAsync(
-    () => inventoryService.getProducts({ search: search || undefined, categoryId: categoryId || undefined, status: status || undefined }),
-    [search, categoryId, status, refreshKey],
+    () => inventoryService.getProducts({ search: search || undefined, status: status || undefined }),
+    [search, status, refreshKey],
   );
-
-  useEffect(() => {
-    inventoryService.getCategories().then(setCategories).catch((requestError) => {
-      Swal.fire({ icon: "error", title: "No se pudieron cargar las categorías", text: getErrorMessage(requestError) });
-    });
-  }, []);
 
   const productCount = useMemo(() => products?.length || 0, [products]);
 
@@ -81,9 +73,6 @@ export default function InventoryPage() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7f92ad]" size={16} />
           <input className="w-full rounded-xl border border-[#34445c] bg-[#0f1a2e] py-2.5 pl-9 pr-3 text-xs text-[#edf5ff] placeholder:text-[#61738d]" placeholder="Buscar materia prima o proveedor..." value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
-        <select className="rounded-xl border border-[#34445c] bg-[#0f1a2e] px-3 py-2.5 text-xs text-[#c5d3e4]" value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
-          <option value="">Todas las categorías</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.nombre}</option>)}
-        </select>
         <select className="rounded-xl border border-[#34445c] bg-[#0f1a2e] px-3 py-2.5 text-xs text-[#c5d3e4]" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">Todos los estados</option><option value="low">Stock bajo</option><option value="expired">Vencidos</option><option value="expiring">Próximos a vencer</option>
         </select>
@@ -96,7 +85,7 @@ export default function InventoryPage() {
           ? <div className="overflow-x-auto">
             <table className="w-full min-w-[790px] text-left text-xs">
               <thead className="border-b border-[#304158] bg-[#172338] text-[9px] uppercase tracking-[0.12em] text-[#8396b0]">
-                <tr><th className="px-5 py-3.5">Materia prima</th><th className="px-4 py-3.5">Categoría</th><th className="px-4 py-3.5">Stock actual</th><th className="px-4 py-3.5">Próximo vencimiento</th><th className="px-4 py-3.5">Proveedor</th><th className="px-4 py-3.5 text-right">Acciones</th></tr>
+                <tr><th className="px-5 py-3.5">Materia prima</th><th className="px-4 py-3.5">Stock actual</th><th className="px-4 py-3.5">Próximo vencimiento</th><th className="px-4 py-3.5">Proveedor</th><th className="px-4 py-3.5 text-right">Acciones</th></tr>
               </thead>
               <tbody className="divide-y divide-[#304158]">
                 {products.map((product) => {
@@ -104,7 +93,6 @@ export default function InventoryPage() {
                   const expired = product.fechaVencimiento && new Date(`${product.fechaVencimiento.slice(0, 10)}T00:00:00`) < new Date(new Date().toDateString());
                   return <tr key={product.id} className="hover:bg-[#202f45]">
                     <td className="px-5 py-4"><p className="font-bold text-[#eaf2fc]">{product.nombre}</p><p className="mt-1 max-w-xs truncate text-[10px] text-[#8295af]">{product.descripcion || "Sin descripción"}</p></td>
-                    <td className="px-4 py-4 text-[#aebed2]">{product.category?.nombre}</td>
                     <td className="px-4 py-4"><span className={`font-bold ${low ? "text-[#ff7483]" : "text-[#dce7f3]"}`}>{Number(product.stockActual)} {product.unidadMedida}</span><p className="mt-1 text-[10px] text-[#8295af]">Mín. {Number(product.stockMinimo)}</p></td>
                     <td className="px-4 py-4"><span className={expired ? "font-semibold text-[#ff7483]" : "text-[#aebed2]"}>{dateText(product.fechaVencimiento)}</span>{expired && <p className="mt-1 text-[10px] text-[#ff7483]">Vencido</p>}<p className="mt-1 text-[10px] text-[#8295af]">{product.lotes?.length || 0} lotes activos</p></td>
                     <td className="px-4 py-4 text-[#aebed2]">{product.proveedor || "—"}</td>
@@ -122,7 +110,6 @@ export default function InventoryPage() {
       </section>}
 
       {dialog && <ProductDialog
-        categories={categories}
         initial={dialog.product}
         onSubmit={saveProduct}
         onClose={() => setDialog(null)}

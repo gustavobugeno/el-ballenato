@@ -8,8 +8,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Batch, Category, Movement, Product
-from .serializers import CategorySerializer, MovementSerializer, ProductSerializer
+from .models import Batch, Movement, Product
+from .serializers import MovementSerializer, ProductSerializer
 from .services import create_movement
 
 
@@ -17,7 +17,7 @@ class ProductListCreateView(generics.ListCreateAPIView):
     serializer_class = ProductSerializer
 
     def get_queryset(self):
-        queryset = Product.objects.select_related("category").prefetch_related(
+        queryset = Product.objects.prefetch_related(
             Prefetch(
                 "lotes",
                 queryset=Batch.objects.filter(stock_actual__gt=0).order_by(
@@ -27,20 +27,12 @@ class ProductListCreateView(generics.ListCreateAPIView):
             )
         )
         search = self.request.query_params.get("search", "").strip()
-        category_id = self.request.query_params.get("categoryId")
         status = self.request.query_params.get("status")
 
         if search:
             queryset = queryset.filter(
                 Q(nombre__icontains=search) | Q(proveedor__icontains=search)
             )
-        if category_id:
-            try:
-                UUID(category_id)
-            except ValueError as exc:
-                raise ValidationError({"categoryId": "La categoría no es válida."}) from exc
-            queryset = queryset.filter(category_id=category_id)
-
         today = timezone.localdate()
         if status == "low":
             queryset = queryset.filter(stock_actual__lte=F("stock_minimo"))
@@ -62,7 +54,7 @@ class ProductListCreateView(generics.ListCreateAPIView):
 
 
 class ProductDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Product.objects.select_related("category").prefetch_related(
+    queryset = Product.objects.prefetch_related(
         Prefetch(
             "lotes",
             queryset=Batch.objects.filter(stock_actual__gt=0).order_by(
@@ -82,11 +74,6 @@ class ProductDetailView(generics.RetrieveUpdateDestroyAPIView):
             )
         product.delete()
         return Response(status=204)
-
-
-class CategoryListView(generics.ListAPIView):
-    queryset = Category.objects.all()
-    serializer_class = CategorySerializer
 
 
 class MovementListCreateView(generics.ListCreateAPIView):
@@ -132,7 +119,7 @@ class MovementListCreateView(generics.ListCreateAPIView):
 
 class DashboardStatsView(APIView):
     def get(self, request):
-        products = list(Product.objects.select_related("category").order_by("nombre"))
+        products = list(Product.objects.order_by("nombre"))
         today = timezone.localdate()
         seven_days = today + timedelta(days=7)
 
@@ -150,11 +137,6 @@ class DashboardStatsView(APIView):
             lotes__fecha_vencimiento__gte=today,
             lotes__fecha_vencimiento__lt=seven_days,
         ).distinct().count()
-        category_counts = {}
-        for product in products:
-            name = product.category.nombre
-            category_counts[name] = category_counts.get(name, 0) + 1
-
         recent_movements = (
             Movement.objects.select_related("product")
             .prefetch_related("lotes__batch")
@@ -169,10 +151,6 @@ class DashboardStatsView(APIView):
                     "expiring": expiring,
                 },
                 "charts": {
-                    "productsByCategory": [
-                        {"name": name, "value": count}
-                        for name, count in category_counts.items()
-                    ],
                     "stockAvailable": [
                         {
                             "name": product.nombre,

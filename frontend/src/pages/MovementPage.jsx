@@ -21,9 +21,6 @@ export default function MovementPage() {
     () => inventoryService.getProducts(),
     [refreshKey],
   );
-  const { data: categoryData } = useAsync(inventoryService.getCategories, []);
-  const categories = categoryData || [];
-
   async function createProduct(data) {
     setSaving(true);
     try {
@@ -67,7 +64,6 @@ export default function MovementPage() {
         />}
       </section>
       {showProductDialog && <ProductDialog
-        categories={categories}
         onSubmit={createProduct}
         onClose={() => setShowProductDialog(false)}
         saving={saving}

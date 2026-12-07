@@ -2,16 +2,7 @@ from rest_framework import serializers
 
 from django.db.models import F
 
-from .models import Batch, Category, Movement, MovementAllocation, Product
-
-
-class CategorySerializer(serializers.ModelSerializer):
-    createdAt = serializers.DateTimeField(source="created_at", read_only=True)
-    updatedAt = serializers.DateTimeField(source="updated_at", read_only=True)
-
-    class Meta:
-        model = Category
-        fields = ["id", "nombre", "createdAt", "updatedAt"]
+from .models import Batch, Movement, MovementAllocation, Product
 
 
 class BatchSerializer(serializers.ModelSerializer):
@@ -32,12 +23,6 @@ class ProductSerializer(serializers.ModelSerializer):
     descripcion = serializers.CharField(
         required=False, allow_blank=True, allow_null=True, max_length=5000
     )
-    categoryId = serializers.PrimaryKeyRelatedField(
-        source="category",
-        queryset=Category.objects.all(),
-        pk_field=serializers.UUIDField(),
-    )
-    category = CategorySerializer(read_only=True)
     unidadMedida = serializers.CharField(source="unidad_medida")
     stockActual = serializers.DecimalField(
         source="stock_actual", max_digits=12, decimal_places=3, read_only=True
@@ -56,8 +41,6 @@ class ProductSerializer(serializers.ModelSerializer):
             "id",
             "nombre",
             "descripcion",
-            "categoryId",
-            "category",
             "unidadMedida",
             "stockActual",
             "stockMinimo",

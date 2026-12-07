@@ -7,7 +7,6 @@ export const inventoryService = {
   createProduct: async (data) => (await api.post("/products", data)).data,
   updateProduct: async (id, data) => (await api.put(`/products/${id}`, data)).data,
   deleteProduct: async (id) => api.delete(`/products/${id}`),
-  getCategories: async () => (await api.get("/categories")).data,
   getMovements: async (params = {}) => (await api.get("/movements", { params })).data,
   createMovement: async (data) => (await api.post("/movements", data)).data,
 };

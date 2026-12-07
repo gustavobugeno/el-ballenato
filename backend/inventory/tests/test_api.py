@@ -1,19 +1,15 @@
 from datetime import date
 from decimal import Decimal
 
-from django.core.management import call_command
-from django.test import TestCase
 from rest_framework.test import APITestCase
 
-from inventory.models import Batch, Category, Movement, MovementAllocation, Product
+from inventory.models import Batch, Movement, MovementAllocation, Product
 
 
 class InventoryApiTests(APITestCase):
     def setUp(self):
-        self.category = Category.objects.create(nombre="Pescados")
         self.product = Product.objects.create(
             nombre="Merluza",
-            category=self.category,
             unidad_medida="Kilogramos (Kg)",
             stock_actual=Decimal("5.000"),
             stock_minimo=Decimal("2.000"),
@@ -26,13 +22,28 @@ class InventoryApiTests(APITestCase):
             fecha_vencimiento=date(2026, 12, 15),
         )
 
-    def test_product_list_includes_category_and_camel_case_fields(self):
+    def test_product_list_omits_category_and_includes_camel_case_fields(self):
         response = self.client.get("/api/products")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data[0]["category"]["nombre"], "Pescados")
-        self.assertEqual(response.data[0]["categoryId"], str(self.category.id))
+        self.assertNotIn("category", response.data[0])
+        self.assertNotIn("categoryId", response.data[0])
         self.assertEqual(response.data[0]["unidadMedida"], "Kilogramos (Kg)")
+
+    def test_product_can_be_created_without_category(self):
+        response = self.client.post(
+            "/api/products",
+            {
+                "nombre": "Camarón",
+                "unidadMedida": "Kilogramos (Kg)",
+                "stockMinimo": "1.000",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertNotIn("category", response.data)
+        self.assertNotIn("categoryId", response.data)
 
     def test_movement_updates_stock_and_returns_nested_product(self):
         response = self.client.post(
@@ -184,10 +195,10 @@ class InventoryApiTests(APITestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["totals"]["products"], 1)
-        self.assertEqual(response.data["charts"]["productsByCategory"][0], {
-            "name": "Pescados",
-            "value": 1,
-        })
+        self.assertEqual(
+            set(response.data["charts"]),
+            {"stockAvailable", "criticalProducts"},
+        )
 
     def test_product_with_movements_cannot_be_deleted(self):
         Movement.objects.create(
@@ -200,37 +211,3 @@ class InventoryApiTests(APITestCase):
         response = self.client.delete(f"/api/products/{self.product.id}")
 
         self.assertEqual(response.status_code, 409)
-
-
-class SeafoodCategorySeedTests(TestCase):
-    def test_seed_replaces_generic_categories_and_reclassifies_seafood(self):
-        legacy_category = Category.objects.create(nombre="Bebidas")
-        product = Product.objects.create(
-            nombre="Pulpito",
-            category=legacy_category,
-            unidad_medida="Kg",
-            stock_actual=Decimal("1.000"),
-            stock_minimo=Decimal("0.000"),
-        )
-
-        call_command("seed_categories")
-
-        product.refresh_from_db()
-        self.assertEqual(product.category.nombre, "Cefalópodos")
-        self.assertSetEqual(
-            set(Category.objects.values_list("nombre", flat=True)),
-            {
-                "Pescados",
-                "Crustáceos",
-                "Moluscos",
-                "Cefalópodos",
-                "Conservas del mar",
-                "Otros productos del mar",
-            },
-        )
-
-    def test_seed_is_idempotent(self):
-        call_command("seed_categories")
-        call_command("seed_categories")
-
-        self.assertEqual(Category.objects.count(), 6)

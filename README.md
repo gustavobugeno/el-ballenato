@@ -8,7 +8,6 @@ El Ballenato prioriza la calidad de los productos del mar y el servicio gourmet.
 - Backend: Python, Django, Django REST Framework y Django ORM.
 - Base de datos: PostgreSQL en Neon.
 - Despliegue: frontend en Cloudflare Pages y API en Render.
-- Categorías del inventario: pescados, crustáceos, moluscos, cefalópodos, conservas y otros productos del mar.
 
 ## Estructura principal
 
@@ -18,7 +17,7 @@ El Ballenato/
 │   ├── config/                  # Configuración, URLconf, WSGI y ASGI de Django
 │   ├── inventory/
 │   │   ├── migrations/
-│   │   ├── management/commands/ # Semilla inicial de categorías
+
 │   │   ├── models.py
 │   │   ├── serializers.py
 │   │   ├── services.py
@@ -51,7 +50,6 @@ Requisitos: Python 3.12 y Node.js 20 o superior.
 
    ```powershell
    python manage.py migrate
-   python manage.py seed_categories
    python manage.py runserver 8000
    ```
 
@@ -76,17 +74,16 @@ Los endpoints conservan el contrato utilizado por el frontend:
 
 | Método | Ruta | Uso |
 |---|---|---|
-| GET | `/api/products` | Lista; acepta `search`, `categoryId`, `status=low\|expired\|expiring` |
+| GET | `/api/products` | Lista; acepta `search`, `status=low\|expired\|expiring` |
 | GET | `/api/products/:id` | Detalle |
 | POST | `/api/products` | Crear producto sin stock inicial |
 | PUT | `/api/products/:id` | Actualizar |
 | DELETE | `/api/products/:id` | Eliminar si no tiene lotes ni movimientos |
-| GET | `/api/categories` | Categorías |
 | GET | `/api/movements` | Historial; acepta `productId`, `type`, `limit` |
 | POST | `/api/movements` | Registrar entrada, salida o ajuste auditado |
 | GET | `/api/dashboard/stats` | Totales, alertas, gráficos y últimos movimientos |
 
-Los productos tienen categoría y descripción, pero el stock y las fechas de ingreso/caducidad corresponden a sus lotes. Registrar una entrada crea un lote; las salidas y los ajustes de reducción descuentan primero los lotes con vencimiento más próximo (FEFO). Los ajustes aceptan cantidades firmadas: positivas para aumentar y negativas para reducir. Cada movimiento conserva el responsable y la observación para auditoría. El backend valida y actualiza stock, lotes y movimientos en una sola transacción; rechaza las operaciones que exceden el stock disponible. `stockActual` del producto es de solo lectura y se mantiene sincronizado con los lotes.
+Los productos tienen descripción, pero no se clasifican por categoría. El stock y las fechas de ingreso/caducidad corresponden a sus lotes. Registrar una entrada crea un lote; las salidas y los ajustes de reducción descuentan primero los lotes con vencimiento más próximo (FEFO). Los ajustes aceptan cantidades firmadas: positivas para aumentar y negativas para reducir. Cada movimiento conserva el responsable y la observación para auditoría. El backend valida y actualiza stock, lotes y movimientos en una sola transacción; rechaza las operaciones que exceden el stock disponible. `stockActual` del producto es de solo lectura y se mantiene sincronizado con los lotes.
 
 La migración de lotes crea un lote de apertura con el stock y las fechas que ya tenía cada producto, preservando el inventario existente. `fechaVencimiento` en los movimientos se conserva para el historial anterior; los nuevos vencimientos se registran en el lote asociado a una entrada.
 
@@ -100,7 +97,7 @@ La migración de lotes crea un lote de apertura con el stock y las fechas que ya
 ### Render
 
 1. Sube el proyecto a un repositorio Git y crea un Blueprint usando `render.yaml`.
-2. El Blueprint instala `backend/requirements.txt`, recopila estáticos del admin, aplica migraciones, actualiza las categorías al catálogo de productos del mar y ejecuta `gunicorn config.wsgi:application`. Los productos de categorías anteriores se reclasifican por nombre; si no se reconoce su tipo, quedan en "Otros productos del mar".
+2. El Blueprint instala `backend/requirements.txt`, recopila estáticos del admin, aplica migraciones y ejecuta `gunicorn config.wsgi:application`. La migración elimina la categoría de los productos y su tabla asociada, conservando el resto de los datos del inventario.
 3. El Blueprint fija el servicio web en el plan Free. Este plan no tiene costo, pero se suspende tras inactividad y puede tardar en despertar. No cambies el plan ni agregues una base de datos de Render; la base de datos es Neon.
 4. Configura `DATABASE_URL` con la URL Neon y `FRONTEND_URL` con el origen exacto de Cloudflare Pages (por ejemplo, `https://el-ballenato.pages.dev`). Render genera `SECRET_KEY` desde el Blueprint. `ALLOWED_HOSTS` y `DEBUG` también están especificados en `render.yaml`.
 5. El health check está en `/health`.

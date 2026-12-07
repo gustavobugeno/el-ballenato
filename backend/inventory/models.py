@@ -4,30 +4,10 @@ from django.db import models
 from django.utils import timezone
 
 
-class Category(models.Model):
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    nombre = models.CharField(max_length=80, unique=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ["nombre"]
-        verbose_name = "categoría"
-        verbose_name_plural = "categorías"
-
-    def __str__(self):
-        return self.nombre
-
-
 class Product(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     nombre = models.CharField(max_length=120, db_index=True)
     descripcion = models.TextField(blank=True, null=True)
-    category = models.ForeignKey(
-        Category,
-        on_delete=models.PROTECT,
-        related_name="products",
-    )
     unidad_medida = models.CharField(max_length=30)
     stock_actual = models.DecimalField(max_digits=12, decimal_places=3, default=0)
     stock_minimo = models.DecimalField(max_digits=12, decimal_places=3, default=0)

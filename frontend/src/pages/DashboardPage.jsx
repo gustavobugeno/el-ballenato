@@ -3,7 +3,7 @@ import {
   AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, CalendarClock, CircleAlert, Package, TrendingDown,
 } from "lucide-react";
 import {
-  Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { useAsync } from "../hooks/useAsync.js";
 import { inventoryService } from "../services/inventoryService.js";
@@ -11,7 +11,6 @@ import StatCard from "../components/StatCard.jsx";
 import LoadingState from "../components/LoadingState.jsx";
 import ErrorState from "../components/ErrorState.jsx";
 
-const colors = ["#18b8ee", "#27d3a2", "#efb84c", "#ad83f5", "#ff7483", "#78a5ff"];
 const formatDate = (date) => new Date(date).toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric" });
 const tooltipStyle = { background: "#111d31", border: "1px solid #34445c", borderRadius: 12, color: "#eef4fc" };
 
@@ -39,19 +38,7 @@ export default function DashboardPage() {
           <StatCard label="Próximos a vencer" value={data.totals.expiring} icon={CalendarClock} tone="green" detail="Dentro de los próximos 7 días" />
         </section>
 
-        <section className="grid gap-4 xl:grid-cols-2">
-          <article className="rounded-2xl border border-[#2b3a51] bg-[#1d2b40] p-5">
-            <h2 className="text-sm font-bold text-[#eaf2fc]">Productos por categoría</h2>
-            <p className="mt-1 text-[11px] text-[#8295af]">Cantidad de productos en cada grupo</p>
-            <div className="mt-3 h-64">
-              {data.charts.productsByCategory.length
-                ? <ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={data.charts.productsByCategory} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={88} innerRadius={52} paddingAngle={3}>{data.charts.productsByCategory.map((entry, index) => <Cell key={entry.name} fill={colors[index % colors.length]} />)}</Pie><Tooltip contentStyle={tooltipStyle} /></PieChart></ResponsiveContainer>
-                : <EmptyChart />}
-            </div>
-            <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-[10px] text-[#9cafc6]">
-              {data.charts.productsByCategory.map((item, index) => <span key={item.name} className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full" style={{ backgroundColor: colors[index % colors.length] }} />{item.name}</span>)}
-            </div>
-          </article>
+        <section className="grid gap-4">
           <article className="rounded-2xl border border-[#2b3a51] bg-[#1d2b40] p-5">
             <h2 className="text-sm font-bold text-[#eaf2fc]">Stock disponible</h2>
             <p className="mt-1 text-[11px] text-[#8295af]">Comparación entre stock actual y mínimo</p>
@@ -89,8 +76,4 @@ export default function DashboardPage() {
       </>}
     </div>
   );
-}
-
-function EmptyChart() {
-  return <div className="flex h-full items-center justify-center text-xs text-[#8295af]">No hay datos para mostrar.</div>;
 }
