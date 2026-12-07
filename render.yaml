@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: el-ballenato-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate && python manage.py seed_categories
+    startCommand: gunicorn config.wsgi:application
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: false
+      - key: ALLOWED_HOSTS
+        value: el-ballenato-api.onrender.com,localhost,127.0.0.1
+      - key: DATABASE_URL
+        sync: false
+      - key: FRONTEND_URL
+        value: https://el-ballenato-inventario.vercel.app
