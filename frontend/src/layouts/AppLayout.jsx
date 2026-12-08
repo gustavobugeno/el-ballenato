@@ -109,9 +109,10 @@ export default function AppLayout() {
         </main>
       </div>
 
-      <nav aria-label="Navegación principal" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-[#2a3950] bg-[#1d2b40]/95 px-4 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 backdrop-blur md:hidden">
+      <nav aria-label="Navegación principal" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[#2a3950] bg-[#1d2b40]/95 px-4 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 backdrop-blur md:hidden">
         {[
           { to: "/", label: "Stock", icon: LayoutDashboard, end: true },
+          { to: "/inventario", label: "Inventario", icon: Boxes },
           { to: "/nuevo-movimiento", label: "Movimiento", icon: Plus },
           { to: "/historial", label: "Historial", icon: ScrollText },
         ].map(({ to, label, icon: Icon, end }) => (
