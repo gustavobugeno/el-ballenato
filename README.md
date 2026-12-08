@@ -129,9 +129,9 @@ La migración de lotes crea un lote de apertura con el stock y las fechas que ya
 
 El inventario y los movimientos requieren una sesión autenticada en el backend; no basta con ocultar páginas en el navegador. Solo una cuenta administradora de Django (superusuario) puede iniciar sesión. No hay registro público ni credenciales predeterminadas. Django guarda la contraseña usando su hash seguro; el frontend no la persiste y la sesión viaja en una cookie `HttpOnly`, `Secure` en producción y protegida contra CSRF. Los intentos de inicio de sesión tienen un límite básico de cinco por minuto.
 
-El responsable de cada movimiento se toma del usuario autenticado en el servidor, no de un nombre enviado desde el formulario. Para crear la cuenta inicial en producción, abre la Shell del servicio de Render y ejecuta `python manage.py createsuperuser`; usa una contraseña única y fuerte. Para cambiarla más adelante ejecuta `python manage.py changepassword <usuario>`. No agregues contraseñas a `render.yaml`, a variables `VITE_*` ni al repositorio.
+El responsable de cada movimiento se toma del usuario autenticado en el servidor, no de un nombre enviado desde el formulario. Para crear una cuenta administradora, configura `DATABASE_URL` en un entorno confiable y ejecuta `python manage.py createsuperuser` desde `backend/`. Render Free no ofrece Shell; localmente puedes usar `backend/.env`, que no debe subirse al repositorio. Para cambiar la contraseña ejecuta `python manage.py changepassword <usuario>`. No agregues contraseñas a `render.yaml`, a variables `VITE_*` ni al repositorio.
 
-En Vercel, conserva el proxy `/api/*` definido en `frontend/vercel.json` y elimina `VITE_API_URL` de las variables de producción: así el navegador usa el mismo origen del frontend y la sesión no depende de cookies de terceros. En Cloudflare Pages, define `API_ORIGIN=https://el-ballenato-api.onrender.com` como variable del entorno de Pages y deja `VITE_API_URL` sin configurar; la función de `frontend/functions/api/` reenvía esas peticiones al backend. Configura `FRONTEND_URL` en Render con el origen exacto publicado, sin `/` al final, para que Django valide CORS y CSRF.
+La publicación actual usa Vercel para el frontend, Render para la API y Neon para PostgreSQL. Cloudflare Pages es una alternativa y no está configurado actualmente. En Vercel, conserva el proxy `/api/*` definido en `frontend/vercel.json` y elimina `VITE_API_URL` de las variables de producción: así el navegador usa el mismo origen del frontend y la sesión no depende de cookies de terceros. Si eliges Cloudflare Pages, define `API_ORIGIN=https://el-ballenato-api.onrender.com` como variable del entorno de Pages y deja `VITE_API_URL` sin configurar; la función de `frontend/functions/api/` reenvía esas peticiones al backend. Configura `FRONTEND_URL` en Render con el origen exacto publicado, sin `/` al final, para que Django valide CORS y CSRF.
 
 ## Despliegue
 
@@ -145,20 +145,20 @@ En Vercel, conserva el proxy `/api/*` definido en `frontend/vercel.json` y elimi
 1. Sube el proyecto a un repositorio Git y crea un Blueprint usando `render.yaml`.
 2. El Blueprint instala `backend/requirements.txt`, recopila estáticos del admin, aplica migraciones y ejecuta `gunicorn config.wsgi:application`. La migración elimina la categoría de los productos y su tabla asociada, conservando el resto de los datos del inventario.
 3. El Blueprint fija el servicio web en el plan Free. Este plan no tiene costo, pero se suspende tras inactividad y puede tardar en despertar. No cambies el plan ni agregues una base de datos de Render; la base de datos es Neon.
-4. Configura `DATABASE_URL` con la URL Neon y `FRONTEND_URL` con el origen exacto de Cloudflare Pages (por ejemplo, `https://el-ballenato.pages.dev`). Render genera `SECRET_KEY` desde el Blueprint. `ALLOWED_HOSTS` y `DEBUG` también están especificados en `render.yaml`.
+4. Configura `DATABASE_URL` con la URL Neon y `FRONTEND_URL` con el origen exacto del frontend publicado (actualmente, Vercel). Render genera `SECRET_KEY` desde el Blueprint. `ALLOWED_HOSTS` y `DEBUG` también están especificados en `render.yaml`.
 5. El health check está en `/health`.
 
-### Cloudflare Pages
+### Cloudflare Pages (alternativa, no configurada actualmente)
 
 1. Usa `frontend` como directorio raíz, `npm run build` como comando y `dist` como directorio de salida.
 2. Define `API_ORIGIN` como `https://el-ballenato-api.onrender.com` en las variables de Pages. No configures `VITE_API_URL` en producción.
 3. Después de desplegar, comprueba que `FRONTEND_URL` en Render coincida con el dominio publicado y crea la cuenta dueña desde la Shell de Render.
 
-### Vercel (vista previa del frontend)
+### Vercel (frontend actual)
 
 1. Importa o sube únicamente la carpeta `frontend`; la configuración de Vite compila `dist` y `vercel.json` habilita las rutas de React Router.
 2. `frontend/vercel.json` reenvía `/api/*` a la API de Render para conservar las cookies de sesión en el mismo origen. No configures `VITE_API_URL` en el proyecto Vercel.
-3. La instancia Render indicada arriba debe estar desplegada y accesible; crea la cuenta dueña desde la Shell de Render.
+3. La instancia Render indicada arriba debe estar desplegada y accesible.
 
 ## Comprobaciones
 
