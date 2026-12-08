@@ -152,7 +152,7 @@ La publicación actual usa Vercel para el frontend, Render para la API y Neon pa
 
 1. Usa `frontend` como directorio raíz, `npm run build` como comando y `dist` como directorio de salida.
 2. Define `API_ORIGIN` como `https://el-ballenato-api.onrender.com` en las variables de Pages. No configures `VITE_API_URL` en producción.
-3. Después de desplegar, comprueba que `FRONTEND_URL` en Render coincida con el dominio publicado y crea la cuenta dueña desde la Shell de Render.
+3. Después de desplegar, comprueba que `FRONTEND_URL` en Render coincida con el dominio publicado.
 
 ### Vercel (frontend actual)
 
