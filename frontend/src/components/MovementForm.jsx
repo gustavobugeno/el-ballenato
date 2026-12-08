@@ -11,7 +11,7 @@ const localDateTime = () => {
 export default function MovementForm({ products, initialProductId, onSubmit, onCreateProduct, saving }) {
   const [form, setForm] = useState({
     productId: initialProductId || "", type: "IN", ajusteDireccion: "OUT", cantidad: "", fecha: localDateTime(),
-    fechaVencimiento: "", observacion: "", usuario: "",
+    fechaVencimiento: "", observacion: "",
   });
 
   useEffect(() => {
@@ -36,7 +36,6 @@ export default function MovementForm({ products, initialProductId, onSubmit, onC
         ? form.fechaVencimiento || null
         : null,
       observacion: form.observacion.trim() || null,
-      usuario: form.usuario.trim(),
     });
   }
 
@@ -99,11 +98,7 @@ export default function MovementForm({ products, initialProductId, onSubmit, onC
         <span className="mt-1.5 block text-[10px] font-normal text-[#8193ac]">Opcional. Se guardará en el lote creado por esta entrada.</span>
       </label>}
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-xs font-semibold text-[#d9e3f0]">
-          Responsable
-          <input className={fieldClass} name="usuario" required maxLength="120" placeholder="Nombre de quien registra" value={form.usuario} onChange={change} />
-        </label>
+      <div>
         <label className="block text-xs font-semibold text-[#d9e3f0]">
           Observación <span className="font-normal text-[#8193ac]">(opcional)</span>
           <input className={fieldClass} name="observacion" maxLength="500" placeholder="Ej. Compra semanal" value={form.observacion} onChange={change} />

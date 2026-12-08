@@ -15,7 +15,7 @@ services:
       - key: DEBUG
         value: false
       - key: ALLOWED_HOSTS
-        value: el-ballenato-api.onrender.com,localhost,127.0.0.1
+        value: el-ballenato.onrender.com,el-ballenato-api.onrender.com,localhost,127.0.0.1
       - key: DATABASE_URL
         sync: false
       - key: FRONTEND_URL

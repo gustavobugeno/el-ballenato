@@ -110,7 +110,7 @@ class MovementSerializer(serializers.ModelSerializer):
     lotes = MovementBatchSerializer(many=True, read_only=True)
     createdAt = serializers.DateTimeField(source="created_at", read_only=True)
     observacion = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=500)
-    usuario = serializers.CharField(max_length=120)
+    usuario = serializers.CharField(max_length=120, read_only=True)
 
     class Meta:
         model = Movement

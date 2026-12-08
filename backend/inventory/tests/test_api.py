@@ -1,6 +1,10 @@
 from datetime import date
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
+from django.test import override_settings
+from rest_framework import status
+from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 
 from inventory.models import Batch, Movement, MovementAllocation, Product
@@ -8,6 +12,12 @@ from inventory.models import Batch, Movement, MovementAllocation, Product
 
 class InventoryApiTests(APITestCase):
     def setUp(self):
+        self.owner = get_user_model().objects.create_superuser(
+            username="rosa",
+            email="rosa@example.com",
+            password="secure-test-password",
+        )
+        self.client.force_authenticate(user=self.owner)
         self.product = Product.objects.create(
             nombre="Merluza",
             unidad_medida="Kilogramos (Kg)",
@@ -200,6 +210,21 @@ class InventoryApiTests(APITestCase):
             {"stockAvailable", "criticalProducts"},
         )
 
+    def test_movement_responsible_comes_from_authenticated_user(self):
+        response = self.client.post(
+            "/api/movements",
+            {
+                "productId": str(self.product.id),
+                "type": "IN",
+                "cantidad": "1.000",
+                "usuario": "Otro usuario",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["usuario"], "rosa")
+
     def test_product_with_movements_cannot_be_deleted(self):
         Movement.objects.create(
             product=self.product,
@@ -211,3 +236,79 @@ class InventoryApiTests(APITestCase):
         response = self.client.delete(f"/api/products/{self.product.id}")
 
         self.assertEqual(response.status_code, 409)
+
+
+class AuthenticationApiTests(APITestCase):
+    def setUp(self):
+        self.owner = get_user_model().objects.create_superuser(
+            username="rosa",
+            email="rosa@example.com",
+            password="secure-test-password",
+        )
+
+    def test_inventory_is_not_available_without_a_session(self):
+        response = self.client.get("/api/products")
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_anonymous_user_cannot_create_products(self):
+        response = self.client.post(
+            "/api/products",
+            {
+                "nombre": "Producto no autorizado",
+                "unidadMedida": "Kilogramos (Kg)",
+                "stockMinimo": "1.000",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(Product.objects.count(), 0)
+
+    @override_settings(CSRF_COOKIE_SECURE=False, SESSION_COOKIE_SECURE=False)
+    def test_owner_can_log_in_with_csrf_protection(self):
+        client = APIClient(enforce_csrf_checks=True)
+        csrf_token = client.get("/api/auth/csrf").data["csrfToken"]
+
+        denied = client.post(
+            "/api/auth/login",
+            {"username": "rosa", "password": "secure-test-password"},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, status.HTTP_403_FORBIDDEN)
+
+        response = client.post(
+            "/api/auth/login",
+            {"username": "rosa", "password": "secure-test-password"},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["username"], "rosa")
+
+        inventory_response = client.get("/api/products")
+        self.assertEqual(inventory_response.status_code, status.HTTP_200_OK)
+
+        logout_response = client.post(
+            "/api/auth/logout",
+            HTTP_X_CSRFTOKEN=response.data["csrfToken"],
+        )
+        self.assertEqual(logout_response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(
+            client.get("/api/products").status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+    def test_valid_non_owner_account_cannot_log_in(self):
+        get_user_model().objects.create_user(
+            username="employee",
+            password="employee-test-password",
+        )
+        response = self.client.post(
+            "/api/auth/login",
+            {"username": "employee", "password": "employee-test-password"},
+            format="json",
+            HTTP_X_CSRFTOKEN="csrf-token-not-required-by-default-test-client",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)

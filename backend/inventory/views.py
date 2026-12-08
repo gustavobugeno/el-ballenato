@@ -113,7 +113,11 @@ class MovementListCreateView(generics.ListCreateAPIView):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        movement = create_movement(serializer.validated_data)
+        movement_data = {
+            **serializer.validated_data,
+            "usuario": request.user.get_username(),
+        }
+        movement = create_movement(movement_data)
         return Response(self.get_serializer(movement).data, status=201)
 
 

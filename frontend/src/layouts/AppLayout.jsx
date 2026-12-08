@@ -2,6 +2,9 @@ import { Link, NavLink, Outlet } from "react-router-dom";
 import {
   Boxes, CircleHelp, Fish, LayoutDashboard, LogOut, Plus, ScrollText,
 } from "lucide-react";
+import { useState } from "react";
+import Swal from "sweetalert2";
+import { useAuth } from "../auth/AuthContext.jsx";
 
 const links = [
   { to: "/", label: "Dashboard Stock", icon: LayoutDashboard, end: true },
@@ -32,22 +35,39 @@ function Brand() {
   );
 }
 
-function UserBadge() {
+function UserBadge({ username }) {
   return (
     <div className="flex items-center gap-3">
       <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-purple-500 to-fuchsia-600 text-xs font-bold text-white">EB</span>
       <span className="hidden sm:block">
-        <span className="block text-xs font-semibold text-white">Equipo</span>
-        <span className="text-[10px] text-[#91a4bc]">Inventario</span>
+        <span className="block text-xs font-semibold text-white">{username}</span>
+        <span className="text-[10px] text-[#91a4bc]">Dueña</span>
       </span>
     </div>
   );
 }
 
 export default function AppLayout() {
+  const { user, logout } = useAuth();
+  const [loggingOut, setLoggingOut] = useState(false);
   const today = new Date().toLocaleDateString("es-AR", {
     weekday: "long", day: "numeric", month: "long",
   });
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    try {
+      await logout();
+    } catch (error) {
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo cerrar sesión",
+        text: error.response?.data?.error || error.message,
+      });
+    } finally {
+      setLoggingOut(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-[#0d1729] text-[#eef4fc]">
@@ -63,8 +83,8 @@ export default function AppLayout() {
         </nav>
         <div className="mt-auto border-t border-[#304158] pt-5">
           <div className="flex items-center justify-between">
-            <UserBadge />
-            <button type="button" aria-label="Cerrar sesión" title="Cerrar sesión" className="rounded-lg border border-[#34455f] p-2 text-[#91a4bc]">
+            <UserBadge username={user.username} />
+            <button type="button" onClick={handleLogout} disabled={loggingOut} aria-label="Cerrar sesión" title="Cerrar sesión" className="rounded-lg border border-[#34455f] p-2 text-[#91a4bc] disabled:opacity-50">
               <LogOut size={16} />
             </button>
           </div>
@@ -79,8 +99,9 @@ export default function AppLayout() {
         <header className="sticky top-0 z-20 flex h-[68px] items-center justify-between border-b border-[#2a3950] bg-[#1d2b40]/95 px-4 backdrop-blur md:hidden">
           <Brand />
           <div className="flex items-center gap-2">
-            <UserBadge />
+            <UserBadge username={user.username} />
             <Link to="/guia" aria-label="Guía de uso" className="rounded-lg border border-[#34455f] p-2 text-[#c4d2e3]"><CircleHelp size={17} /></Link>
+            <button type="button" onClick={handleLogout} disabled={loggingOut} aria-label="Cerrar sesión" title="Cerrar sesión" className="rounded-lg border border-[#34455f] p-2 text-[#91a4bc] disabled:opacity-50"><LogOut size={16} /></button>
           </div>
         </header>
         <main className="min-h-[calc(100vh-68px)] px-4 pb-28 pt-6 sm:px-6 md:min-h-screen md:px-8 md:pb-10 md:pt-8 lg:px-12">

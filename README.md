@@ -1,13 +1,46 @@
 # El Ballenato
 
-El Ballenato prioriza la calidad de los productos del mar y el servicio gourmet. Esta aplicación centraliza el inventario que antes se gestionaba manualmente: materias primas marinas, movimientos, vencimientos y alertas.
+El Ballenato prioriza la calidad de sus productos del mar y el servicio gourmet. Este prototipo digitaliza el registro de inventario para facilitar el control de existencias, movimientos y vencimientos.
+
+## Caso de negocio
+
+### 1. Entendimiento del negocio y situación actual
+
+La gestión de inventario se realiza manualmente. Como una sola persona administra varias áreas críticas del negocio, contar y cuadrar el stock en papel consume tiempo y aumenta el riesgo de diferencias entre las existencias registradas y las reales. El seguimiento manual también dificulta controlar los productos perecibles y sus fechas de vencimiento.
+
+### 2. Objetivo de la propuesta
+
+Diseñar y desarrollar un prototipo funcional de gestión de inventario, adaptado a la operación de El Ballenato, que permita registrar, actualizar y consultar existencias de forma rápida y sencilla.
+
+### 3. Solución propuesta
+
+El sistema centraliza productos, entradas, salidas, ajustes de stock, lotes y vencimientos. El inventario puede incluir productos a granel, frescos, congelados o platos preparados. Se registran mediante nombre, descripción, unidad de medida y lotes; el prototipo no utiliza categorías ni un campo separado para clasificar su naturaleza.
+
+La interfaz es responsiva y permite registrar movimientos desde dispositivos móviles. El dashboard muestra niveles de stock, productos críticos, vencimientos y movimientos recientes para apoyar el control y la reposición.
+
+### 4. Beneficios esperados
+
+- **Ahorro de tiempo:** reducir el conteo y cuadratura manual del inventario.
+- **Reducción de mermas:** mejorar la rotación y el seguimiento de productos perecibles.
+- **Decisiones de compra:** consultar existencias y niveles mínimos antes de reponer productos.
+- **Menor carga mental:** mantener los datos del inventario centralizados, en vez de depender de apuntes y recordatorios.
+
+Estos son beneficios esperados del prototipo; no representan resultados medidos.
 
 ## Stack
 
 - Frontend: React, Vite, React Router DOM, Axios, Tailwind CSS, SweetAlert2 y Recharts.
 - Backend: Python, Django, Django REST Framework y Django ORM.
 - Base de datos: PostgreSQL en Neon.
-- Despliegue: frontend en Cloudflare Pages y API en Render.
+- Despliegue: frontend en Vercel, API en Render y PostgreSQL administrado en Neon.
+
+## Alojamiento en producción
+
+- **Frontend (Vercel):** [el-ballenato-inventario.vercel.app](https://el-ballenato-inventario.vercel.app). El proyecto usa `frontend` como directorio raíz, `npm run build` para compilar y `dist` como salida.
+- **Backend (Render):** [el-ballenato.onrender.com](https://el-ballenato.onrender.com). La API está bajo `/api` y el health check es `/health`.
+- **Base de datos (Neon):** PostgreSQL. La aplicación se conecta desde el backend mediante la variable `DATABASE_URL` configurada en Render; no se deben publicar credenciales ni cadenas de conexión en este README.
+
+El servicio gratuito de Render puede suspenderse tras períodos de inactividad y tardar en responder al primer acceso. La base de datos de producción actualmente no contiene productos.
 
 ## Estructura principal
 
@@ -50,10 +83,11 @@ Requisitos: Python 3.12 y Node.js 20 o superior.
 
    ```powershell
    python manage.py migrate
+   python manage.py createsuperuser
    python manage.py runserver 8000
    ```
 
-   La API queda en `http://localhost:8000/api`; el health check es `http://localhost:8000/health`.
+   Crea la cuenta administradora cuando Django lo solicite; no existe una contraseña inicial compartida. La API queda en `http://localhost:8000/api`; el health check es `http://localhost:8000/health`.
 
 ### Frontend
 
@@ -74,6 +108,10 @@ Los endpoints conservan el contrato utilizado por el frontend:
 
 | Método | Ruta | Uso |
 |---|---|---|
+| GET | `/api/auth/csrf` | Obtiene el token CSRF para iniciar sesión |
+| POST | `/api/auth/login` | Inicia sesión con la cuenta administradora |
+| GET | `/api/auth/session` | Consulta la sesión activa |
+| POST | `/api/auth/logout` | Cierra la sesión |
 | GET | `/api/products` | Lista; acepta `search`, `status=low\|expired\|expiring` |
 | GET | `/api/products/:id` | Detalle |
 | POST | `/api/products` | Crear producto sin stock inicial |
@@ -86,6 +124,14 @@ Los endpoints conservan el contrato utilizado por el frontend:
 Los productos tienen descripción, pero no se clasifican por categoría. El stock y las fechas de ingreso/caducidad corresponden a sus lotes. Registrar una entrada crea un lote; las salidas y los ajustes de reducción descuentan primero los lotes con vencimiento más próximo (FEFO). Los ajustes aceptan cantidades firmadas: positivas para aumentar y negativas para reducir. Cada movimiento conserva el responsable y la observación para auditoría. El backend valida y actualiza stock, lotes y movimientos en una sola transacción; rechaza las operaciones que exceden el stock disponible. `stockActual` del producto es de solo lectura y se mantiene sincronizado con los lotes.
 
 La migración de lotes crea un lote de apertura con el stock y las fechas que ya tenía cada producto, preservando el inventario existente. `fechaVencimiento` en los movimientos se conserva para el historial anterior; los nuevos vencimientos se registran en el lote asociado a una entrada.
+
+## Acceso y protección de datos
+
+El inventario y los movimientos requieren una sesión autenticada en el backend; no basta con ocultar páginas en el navegador. Solo una cuenta administradora de Django (superusuario) puede iniciar sesión. No hay registro público ni credenciales predeterminadas. Django guarda la contraseña usando su hash seguro; el frontend no la persiste y la sesión viaja en una cookie `HttpOnly`, `Secure` en producción y protegida contra CSRF. Los intentos de inicio de sesión tienen un límite básico de cinco por minuto.
+
+El responsable de cada movimiento se toma del usuario autenticado en el servidor, no de un nombre enviado desde el formulario. Para crear la cuenta inicial en producción, abre la Shell del servicio de Render y ejecuta `python manage.py createsuperuser`; usa una contraseña única y fuerte. Para cambiarla más adelante ejecuta `python manage.py changepassword <usuario>`. No agregues contraseñas a `render.yaml`, a variables `VITE_*` ni al repositorio.
+
+En Vercel, conserva el proxy `/api/*` definido en `frontend/vercel.json` y elimina `VITE_API_URL` de las variables de producción: así el navegador usa el mismo origen del frontend y la sesión no depende de cookies de terceros. En Cloudflare Pages, define `API_ORIGIN=https://el-ballenato.onrender.com` como variable del entorno de Pages y deja `VITE_API_URL` sin configurar; la función de `frontend/functions/api/` reenvía esas peticiones al backend. Configura `FRONTEND_URL` en Render con el origen exacto publicado, sin `/` al final, para que Django valide CORS y CSRF.
 
 ## Despliegue
 
@@ -105,14 +151,14 @@ La migración de lotes crea un lote de apertura con el stock y las fechas que ya
 ### Cloudflare Pages
 
 1. Usa `frontend` como directorio raíz, `npm run build` como comando y `dist` como directorio de salida.
-2. Define `VITE_API_URL` con la URL de Render más `/api`, por ejemplo `https://el-ballenato-api.onrender.com/api`.
-3. Después de desplegar, comprueba que `FRONTEND_URL` en Render coincida con el dominio publicado.
+2. Define `API_ORIGIN` como `https://el-ballenato.onrender.com` en las variables de Pages. No configures `VITE_API_URL` en producción.
+3. Después de desplegar, comprueba que `FRONTEND_URL` en Render coincida con el dominio publicado y crea la cuenta dueña desde la Shell de Render.
 
 ### Vercel (vista previa del frontend)
 
 1. Importa o sube únicamente la carpeta `frontend`; la configuración de Vite compila `dist` y `vercel.json` habilita las rutas de React Router.
-2. Para que las páginas consulten datos reales, define `VITE_API_URL` con una API Django pública. Sin esa variable, la vista previa no tendrá conexión al inventario.
-3. La instancia Render indicada arriba debe estar desplegada y accesible antes de configurar la URL; no uses una URL local como `localhost`.
+2. `frontend/vercel.json` reenvía `/api/*` a la API de Render para conservar las cookies de sesión en el mismo origen. No configures `VITE_API_URL` en el proyecto Vercel.
+3. La instancia Render indicada arriba debe estar desplegada y accesible; crea la cuenta dueña desde la Shell de Render.
 
 ## Comprobaciones
 
@@ -123,4 +169,4 @@ python manage.py check
 python manage.py test
 ```
 
-No hay autenticación configurada: `usuario` es un campo de auditoría ingresado en el formulario, no una identidad verificada.
+La API solo acepta operaciones de inventario con la sesión de la cuenta dueña; `usuario` en los movimientos se deriva de esa sesión.
