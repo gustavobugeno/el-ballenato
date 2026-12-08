@@ -77,3 +77,7 @@ export default function DashboardPage() {
     </div>
   );
 }
+
+function EmptyChart() {
+  return <div className="flex h-full items-center justify-center text-xs text-[#8295af]">No hay datos para mostrar.</div>;
+}
