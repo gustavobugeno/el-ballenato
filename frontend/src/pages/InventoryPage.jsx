@@ -8,8 +8,9 @@ import { useAsync } from "../hooks/useAsync.js";
 import LoadingState from "../components/LoadingState.jsx";
 import ErrorState from "../components/ErrorState.jsx";
 import { ProductDialog } from "../components/ProductForm.jsx";
+import { formatAppDate } from "../utils/dateTime.js";
 
-const dateText = (date) => date ? new Date(`${date.slice(0, 10)}T00:00:00`).toLocaleDateString("es-AR") : "—";
+const dateText = (date) => date ? formatAppDate(date) : "—";
 
 export default function InventoryPage() {
   const navigate = useNavigate();

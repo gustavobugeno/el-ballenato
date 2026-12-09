@@ -30,7 +30,7 @@ Estos son beneficios esperados del prototipo; no representan resultados medidos.
 ## Stack
 
 - Frontend: React, Vite, React Router DOM, Axios, Tailwind CSS, SweetAlert2 y Recharts.
-- Backend: Python, Django, Django REST Framework y Django ORM.
+- Backend: Python, Django, Django REST Framework y Django ORM; fechas y horas en `America/Santiago`.
 - Base de datos: PostgreSQL en Neon.
 - Despliegue: frontend en Vercel, API en Render y PostgreSQL administrado en Neon.
 
@@ -117,13 +117,15 @@ Los endpoints conservan el contrato utilizado por el frontend:
 | POST | `/api/products` | Crear producto sin stock inicial |
 | PUT | `/api/products/:id` | Actualizar |
 | DELETE | `/api/products/:id` | Eliminar si no tiene lotes ni movimientos |
-| GET | `/api/movements` | Historial; acepta `productId`, `type`, `limit` |
+| GET | `/api/movements` | Historial; acepta `productId`, `type`, `limit`, `offset`, `fechaDesde`, `fechaHasta` |
 | POST | `/api/movements` | Registrar entrada, salida o ajuste auditado |
 | GET | `/api/dashboard/stats` | Totales, alertas, gráficos y últimos movimientos |
 
 Los productos tienen descripción, pero no se clasifican por categoría. El stock y las fechas de ingreso/caducidad corresponden a sus lotes. Registrar una entrada crea un lote; las salidas y los ajustes de reducción descuentan primero los lotes con vencimiento más próximo (FEFO). Los ajustes aceptan cantidades firmadas: positivas para aumentar y negativas para reducir. Cada movimiento conserva el responsable y la observación para auditoría. El backend valida y actualiza stock, lotes y movimientos en una sola transacción; rechaza las operaciones que exceden el stock disponible. `stockActual` del producto es de solo lectura y se mantiene sincronizado con los lotes.
 
 La migración de lotes crea un lote de apertura con el stock y las fechas que ya tenía cada producto, preservando el inventario existente. `fechaVencimiento` en los movimientos se conserva para el historial anterior; los nuevos vencimientos se registran en el lote asociado a una entrada.
+
+El historial permite consultar y exportar movimientos de un día, un mes o un rango personalizado. La exportación genera un archivo Excel `.xlsx` con los registros del período y filtros seleccionados.
 
 ## Acceso y protección de datos
 

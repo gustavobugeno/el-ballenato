@@ -4,6 +4,7 @@ import { Check, ChevronDown, X } from "lucide-react";
 const empty = {
   nombre: "", descripcion: "", unidadMedida: "Kilogramos (Kg)", stockMinimo: "10", proveedor: "",
 };
+const unitOptions = ["Kilogramos (Kg)", "Gramos (g)", "Unidades", "Paquetes"];
 const fieldClass = "mt-2 w-full rounded-xl border border-[#34445c] bg-[#0f1a2e] px-3.5 py-3 text-sm text-[#edf5ff] placeholder:text-[#61738d]";
 
 export default function ProductForm({ initial, onSubmit, onCancel, saving }) {
@@ -45,10 +46,10 @@ export default function ProductForm({ initial, onSubmit, onCancel, saving }) {
         Unidad de medida (unidad_gramaje)
         <span className="relative block">
           <select className={`${fieldClass} appearance-none pr-10`} name="unidadMedida" required value={form.unidadMedida} onChange={change}>
-            {["Kilogramos (Kg)", "Gramos (g)", "Litros (L)", "Mililitros (ml)", "Unidades", "Paquetes"].map((unit) => (
+            {unitOptions.map((unit) => (
               <option key={unit} value={unit}>{unit}</option>
             ))}
-            {!["Kilogramos (Kg)", "Gramos (g)", "Litros (L)", "Mililitros (ml)", "Unidades", "Paquetes"].includes(form.unidadMedida) && <option value={form.unidadMedida}>{form.unidadMedida}</option>}
+            {!unitOptions.includes(form.unidadMedida) && <option value={form.unidadMedida}>{form.unidadMedida}</option>}
           </select>
           <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#91a4bc]" />
         </span>

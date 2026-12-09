@@ -10,8 +10,9 @@ import { inventoryService } from "../services/inventoryService.js";
 import StatCard from "../components/StatCard.jsx";
 import LoadingState from "../components/LoadingState.jsx";
 import ErrorState from "../components/ErrorState.jsx";
+import { formatAppDate } from "../utils/dateTime.js";
 
-const formatDate = (date) => new Date(date).toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric" });
+const formatDate = (date) => formatAppDate(date, { day: "2-digit", month: "short", year: "numeric" });
 const tooltipStyle = { background: "#111d31", border: "1px solid #34445c", borderRadius: 12, color: "#eef4fc" };
 
 export default function DashboardPage() {

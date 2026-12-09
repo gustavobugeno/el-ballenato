@@ -77,7 +77,7 @@ else:
     }
 
 LANGUAGE_CODE = "es-ar"
-TIME_ZONE = "America/Argentina/Buenos_Aires"
+TIME_ZONE = "America/Santiago"
 USE_I18N = True
 USE_TZ = True
 

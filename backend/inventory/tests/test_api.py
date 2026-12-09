@@ -1,8 +1,9 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
@@ -209,6 +210,43 @@ class InventoryApiTests(APITestCase):
             set(response.data["charts"]),
             {"stockAvailable", "criticalProducts"},
         )
+
+    def test_movement_list_filters_by_date_and_paginates(self):
+        for day in (1, 2, 3):
+            Movement.objects.create(
+                product=self.product,
+                type=Movement.Type.IN,
+                cantidad=Decimal("1.000"),
+                fecha=timezone.make_aware(datetime(2026, 12, day, 12)),
+                usuario="Rosa",
+            )
+
+        response = self.client.get(
+            "/api/movements",
+            {
+                "fechaDesde": "2026-12-02",
+                "fechaHasta": "2026-12-03",
+                "limit": 1,
+                "offset": 1,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(
+            response.data[0]["fecha"],
+            "2026-12-02T12:00:00-03:00",
+        )
+
+    def test_movement_list_rejects_invalid_date_range_and_offset(self):
+        invalid_range = self.client.get(
+            "/api/movements",
+            {"fechaDesde": "2026-12-03", "fechaHasta": "2026-12-02"},
+        )
+        invalid_offset = self.client.get("/api/movements", {"offset": "-1"})
+
+        self.assertEqual(invalid_range.status_code, 400)
+        self.assertEqual(invalid_offset.status_code, 400)
 
     def test_movement_responsible_comes_from_authenticated_user(self):
         response = self.client.post(

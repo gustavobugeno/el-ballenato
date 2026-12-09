@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from uuid import UUID
 
 from django.db.models import F, Prefetch, Q
@@ -86,6 +86,9 @@ class MovementListCreateView(generics.ListCreateAPIView):
         product_id = self.request.query_params.get("productId")
         movement_type = self.request.query_params.get("type")
         raw_limit = self.request.query_params.get("limit", "50")
+        raw_offset = self.request.query_params.get("offset", "0")
+        raw_start_date = self.request.query_params.get("fechaDesde")
+        raw_end_date = self.request.query_params.get("fechaHasta")
 
         if product_id:
             try:
@@ -98,17 +101,39 @@ class MovementListCreateView(generics.ListCreateAPIView):
                 raise ValidationError({"type": "El tipo de movimiento no es válido."})
             queryset = queryset.filter(type=movement_type)
         try:
+            start_date = date.fromisoformat(raw_start_date) if raw_start_date else None
+            end_date = date.fromisoformat(raw_end_date) if raw_end_date else None
+        except ValueError as exc:
+            raise ValidationError(
+                {"fecha": "Las fechas deben tener el formato AAAA-MM-DD."}
+            ) from exc
+        if start_date and end_date and start_date > end_date:
+            raise ValidationError(
+                {"fecha": "La fecha inicial no puede ser posterior a la fecha final."}
+            )
+        if start_date:
+            queryset = queryset.filter(fecha__date__gte=start_date)
+        if end_date:
+            queryset = queryset.filter(fecha__date__lte=end_date)
+        try:
             limit = int(raw_limit)
         except ValueError as exc:
             raise ValidationError({"limit": "El límite debe ser un número entero."}) from exc
         if limit < 1 or limit > 100:
             raise ValidationError({"limit": "El límite debe estar entre 1 y 100."})
+        try:
+            offset = int(raw_offset)
+        except ValueError as exc:
+            raise ValidationError({"offset": "El desplazamiento debe ser un número entero."}) from exc
+        if offset < 0:
+            raise ValidationError({"offset": "El desplazamiento no puede ser negativo."})
 
         self.limit = limit
+        self.offset = offset
         return queryset.order_by("-fecha")
 
     def filter_queryset(self, queryset):
-        return super().filter_queryset(queryset)[: self.limit]
+        return super().filter_queryset(queryset)[self.offset : self.offset + self.limit]
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)

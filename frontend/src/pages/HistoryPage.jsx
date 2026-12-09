@@ -1,14 +1,16 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, Download, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, Search } from "lucide-react";
+import Swal from "sweetalert2";
 import { inventoryService } from "../services/inventoryService.js";
 import { useAsync } from "../hooks/useAsync.js";
+import { getErrorMessage } from "../services/api.js";
+import { formatAppDate, formatAppDateTime, getCalendarDate } from "../utils/dateTime.js";
+import { createXlsxWorkbook } from "../utils/xlsxWorkbook.js";
 import ErrorState from "../components/ErrorState.jsx";
 import LoadingState from "../components/LoadingState.jsx";
 
-const dateTimeText = (date) => new Date(date).toLocaleString("es-AR", {
-  day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
-});
-const dateText = (date) => date ? new Date(`${date.slice(0, 10)}T00:00:00`).toLocaleDateString("es-AR") : "Sin vencimiento";
+const dateTimeText = (date) => formatAppDateTime(date);
+const dateText = (date) => date ? formatAppDate(date) : "Sin vencimiento";
 const movementTypeText = (type) => ({
   IN: "Entrada",
   OUT: "Salida",
@@ -23,47 +25,114 @@ const expiryText = (movement) => {
   if (expiries.length) return expiries.map(dateText).join(", ");
   return dateText(movement.fechaVencimiento);
 };
-const localDay = (value) => {
-  const date = new Date(value);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-};
+function getDateRange(mode, day, month, start, end) {
+  if (mode === "daily" && day) return { startDate: day, endDate: day };
+  if (mode === "monthly" && month) {
+    const [year, monthNumber] = month.split("-").map(Number);
+    const lastDay = new Date(year, monthNumber, 0).getDate();
+    return {
+      startDate: `${month}-01`,
+      endDate: `${month}-${String(lastDay).padStart(2, "0")}`,
+    };
+  }
+  if (mode === "custom" && start && end && start <= end) {
+    return { startDate: start, endDate: end };
+  }
+  return null;
+}
 
 export default function HistoryPage() {
+  const today = getCalendarDate(new Date());
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
-  const [date, setDate] = useState("");
+  const [period, setPeriod] = useState("all");
+  const [reportDay, setReportDay] = useState(today);
+  const [reportMonth, setReportMonth] = useState(today.slice(0, 7));
+  const [rangeStart, setRangeStart] = useState("");
+  const [rangeEnd, setRangeEnd] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const invalidCustomRange = period === "custom"
+    && (!rangeStart || !rangeEnd || rangeStart > rangeEnd);
+  const dateRange = getDateRange(period, reportDay, reportMonth, rangeStart, rangeEnd);
   const { data: movements, loading, error, reload } = useAsync(
-    () => inventoryService.getMovements({ limit: 100, type: type || undefined }),
-    [type],
+    () => inventoryService.getMovements({
+      limit: 100,
+      type: type || undefined,
+      fechaDesde: dateRange?.startDate,
+      fechaHasta: dateRange?.endDate,
+    }),
+    [type, dateRange?.startDate, dateRange?.endDate],
   );
 
   const filtered = useMemo(() => (movements || []).filter((movement) => {
     const text = `${movement.product.nombre} ${movement.usuario} ${movement.observacion || ""}`.toLowerCase();
-    return text.includes(search.toLowerCase()) && (!date || localDay(movement.fecha) === date);
-  }), [movements, search, date]);
+    const movementDate = getCalendarDate(movement.fecha);
+    return text.includes(search.toLowerCase())
+      && (!dateRange || (movementDate >= dateRange.startDate && movementDate <= dateRange.endDate));
+  }), [movements, search, dateRange]);
 
-  function exportReport() {
-    const rows = [
-      ["Producto", "Tipo", "Cantidad", "Unidad", "Fecha", "Vencimiento", "Responsable", "Observación"],
-      ...filtered.map((movement) => [
-        movement.product.nombre,
-        movementTypeText(movement.type),
-        Number(movement.cantidad),
-        movement.product.unidadMedida,
-        dateTimeText(movement.fecha),
-        expiryText(movement),
-        movement.usuario,
-        movement.observacion || "",
-      ]),
-    ];
-    const csv = rows.map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(",")).join("\r\n");
-    const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "historial-movimientos.csv";
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  async function exportReport() {
+    if (invalidCustomRange) return;
+    setExporting(true);
+    try {
+      const reportMovements = [];
+      let offset = 0;
+      let page;
+      do {
+        page = await inventoryService.getMovements({
+          limit: 100,
+          offset,
+          type: type || undefined,
+          fechaDesde: dateRange?.startDate,
+          fechaHasta: dateRange?.endDate,
+        });
+        reportMovements.push(...page);
+        offset += page.length;
+      } while (page.length === 100);
+
+      const matchingMovements = reportMovements.filter((movement) => {
+        const text = `${movement.product.nombre} ${movement.usuario} ${movement.observacion || ""}`.toLowerCase();
+        return text.includes(search.toLowerCase());
+      });
+      const rows = [
+        ["Producto", "Tipo", "Cantidad", "Unidad", "Fecha", "Vencimiento", "Responsable", "Observación"],
+        ...matchingMovements.map((movement) => [
+          movement.product.nombre,
+          movementTypeText(movement.type),
+          Number(movement.cantidad),
+          movement.product.unidadMedida,
+          dateTimeText(movement.fecha),
+          expiryText(movement),
+          movement.usuario,
+          movement.observacion || "",
+        ]),
+      ];
+      const filename = period === "daily"
+        ? `reporte-movimientos-${reportDay}.xlsx`
+        : period === "monthly"
+          ? `reporte-movimientos-${reportMonth}.xlsx`
+          : period === "custom"
+            ? `reporte-movimientos-${rangeStart}_a_${rangeEnd}.xlsx`
+            : "reporte-movimientos.xlsx";
+      const file = createXlsxWorkbook(rows);
+      const blob = new Blob([file], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (requestError) {
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo exportar el reporte",
+        text: getErrorMessage(requestError),
+      });
+    } finally {
+      setExporting(false);
+    }
   }
 
   return (
@@ -85,25 +154,53 @@ export default function HistoryPage() {
               { value: "", label: "Todos" },
               { value: "IN", label: "Entradas" },
               { value: "OUT", label: "Salidas" },
-              { value: "ADJUST", label: "Ajustes" },
             ].map((filter) => (
               <button key={filter.value} type="button" onClick={() => setType(filter.value)} className={`rounded-full border px-3 py-2 text-[10px] font-semibold ${type === filter.value ? "border-[#20b9f1] bg-[#20b9f1] text-[#06233a]" : "border-[#34445c] text-[#9cafc6] hover:border-[#637994]"}`}>
                 {filter.label}
               </button>
             ))}
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-full border border-[#34445c] px-3 py-2 text-[10px] font-semibold text-[#9cafc6]">
-              <CalendarDays size={13} />
-              <input aria-label="Filtrar por fecha" type="date" value={date} onChange={(event) => setDate(event.target.value)} className="w-[100px] bg-transparent text-[10px] text-[#c5d3e4]" />
-            </label>
-            <button type="button" onClick={exportReport} className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#087ab3] px-3 py-2 text-[10px] font-bold text-[#20b9f1] hover:bg-[#102d44] sm:flex-none">
-              <Download size={14} />Exportar Reporte
-            </button>
           </div>
         </div>
 
+        <div className="grid gap-3 border-b border-[#304158] p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-[10px] font-semibold text-[#9cafc6]">
+              Período del reporte
+              <select aria-label="Período del reporte" value={period} onChange={(event) => setPeriod(event.target.value)} className="mt-1.5 w-full rounded-xl border border-[#34445c] bg-[#0f1a2e] px-3 py-2.5 text-xs text-[#edf5ff]">
+                <option value="all">Todo el historial</option>
+                <option value="daily">Diario</option>
+                <option value="monthly">Mensual</option>
+                <option value="custom">Rango personalizado</option>
+              </select>
+            </label>
+            {period === "daily" && <label className="block text-[10px] font-semibold text-[#9cafc6]">
+              Día
+              <input aria-label="Día del reporte" type="date" value={reportDay} onChange={(event) => setReportDay(event.target.value)} className="mt-1.5 w-full rounded-xl border border-[#34445c] bg-[#0f1a2e] px-3 py-2 text-xs text-[#edf5ff]" />
+            </label>}
+            {period === "monthly" && <label className="block text-[10px] font-semibold text-[#9cafc6]">
+              Mes
+              <input aria-label="Mes del reporte" type="month" value={reportMonth} onChange={(event) => setReportMonth(event.target.value)} className="mt-1.5 w-full rounded-xl border border-[#34445c] bg-[#0f1a2e] px-3 py-2 text-xs text-[#edf5ff]" />
+            </label>}
+            {period === "custom" && <div className="grid grid-cols-2 gap-2">
+              <label className="block text-[10px] font-semibold text-[#9cafc6]">
+                Desde
+                <input aria-label="Fecha inicial del reporte" type="date" value={rangeStart} onChange={(event) => setRangeStart(event.target.value)} className="mt-1.5 w-full rounded-xl border border-[#34445c] bg-[#0f1a2e] px-2 py-2 text-xs text-[#edf5ff]" />
+              </label>
+              <label className="block text-[10px] font-semibold text-[#9cafc6]">
+                Hasta
+                <input aria-label="Fecha final del reporte" type="date" value={rangeEnd} onChange={(event) => setRangeEnd(event.target.value)} className="mt-1.5 w-full rounded-xl border border-[#34445c] bg-[#0f1a2e] px-2 py-2 text-xs text-[#edf5ff]" />
+              </label>
+            </div>}
+          </div>
+          <button type="button" onClick={exportReport} disabled={exporting || invalidCustomRange} className="flex items-center justify-center gap-2 rounded-xl border border-[#087ab3] px-3 py-2.5 text-[10px] font-bold text-[#20b9f1] hover:bg-[#102d44] disabled:cursor-not-allowed disabled:opacity-50">
+            <Download size={14} />{exporting ? "Preparando Excel..." : "Exportar Excel"}
+          </button>
+        </div>
+        {invalidCustomRange && <p className="px-4 pt-3 text-xs text-[#efb84c]">Selecciona un rango válido, con fecha inicial y final.</p>}
+
         {loading && <div className="p-4"><LoadingState message="Cargando historial..." /></div>}
         {error && <div className="p-4"><ErrorState message={error} onRetry={reload} /></div>}
-        {!loading && !error && filtered.length === 0 && <p className="p-12 text-center text-sm text-[#8fa4bf]">No hay movimientos que coincidan con la búsqueda.</p>}
+        {!loading && !error && filtered.length === 0 && <p className="p-12 text-center text-sm text-[#8fa4bf]">No hay movimientos que coincidan con la búsqueda y el período.</p>}
         {!loading && !error && filtered.length > 0 && (
           <div className="divide-y divide-[#304158] px-4 sm:px-5">
             {filtered.map((movement) => {

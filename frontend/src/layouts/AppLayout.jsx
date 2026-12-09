@@ -5,6 +5,7 @@ import {
 import { useState } from "react";
 import Swal from "sweetalert2";
 import { useAuth } from "../auth/AuthContext.jsx";
+import { formatAppDate } from "../utils/dateTime.js";
 
 const links = [
   { to: "/", label: "Dashboard Stock", icon: LayoutDashboard, end: true },
@@ -50,7 +51,7 @@ function UserBadge({ username }) {
 export default function AppLayout() {
   const { user, logout } = useAuth();
   const [loggingOut, setLoggingOut] = useState(false);
-  const today = new Date().toLocaleDateString("es-AR", {
+  const today = formatAppDate(new Date(), {
     weekday: "long", day: "numeric", month: "long",
   });
 
