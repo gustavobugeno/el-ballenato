@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Pencil, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, Pencil, Search, Trash2 } from "lucide-react";
 import Swal from "sweetalert2";
 import { inventoryService } from "../services/inventoryService.js";
 import { useAsync } from "../hooks/useAsync.js";
@@ -28,6 +28,9 @@ const expiryText = (movement) => {
 const editHistoryText = (movement) => (movement.ediciones || [])
   .map((edit) => `${edit.comentario} ${edit.usuario}`)
   .join(" ");
+const voidHistoryText = (movement) => movement.anulacion
+  ? `${movement.anulacion.comentario} ${movement.anulacion.usuario}`
+  : "";
 function getDateRange(mode, day, month, start, end) {
   if (mode === "daily" && day) return { startDate: day, endDate: day };
   if (mode === "monthly" && month) {
@@ -58,6 +61,9 @@ export default function HistoryPage() {
   const [editQuantity, setEditQuantity] = useState("");
   const [editComment, setEditComment] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+  const [voiding, setVoiding] = useState(null);
+  const [voidComment, setVoidComment] = useState("");
+  const [savingVoid, setSavingVoid] = useState(false);
   const invalidCustomRange = period === "custom"
     && (!rangeStart || !rangeEnd || rangeStart > rangeEnd);
   const dateRange = getDateRange(period, reportDay, reportMonth, rangeStart, rangeEnd);
@@ -72,7 +78,7 @@ export default function HistoryPage() {
   );
 
   const filtered = useMemo(() => (movements || []).filter((movement) => {
-    const text = `${movement.product.nombre} ${movement.usuario} ${movement.observacion || ""} ${editHistoryText(movement)}`.toLowerCase();
+    const text = `${movement.product.nombre} ${movement.usuario} ${movement.observacion || ""} ${editHistoryText(movement)} ${voidHistoryText(movement)}`.toLowerCase();
     const movementDate = getCalendarDate(movement.fecha);
     return text.includes(search.toLowerCase())
       && (!dateRange || (movementDate >= dateRange.startDate && movementDate <= dateRange.endDate));
@@ -98,11 +104,11 @@ export default function HistoryPage() {
       } while (page.length === 100);
 
       const matchingMovements = reportMovements.filter((movement) => {
-        const text = `${movement.product.nombre} ${movement.usuario} ${movement.observacion || ""} ${editHistoryText(movement)}`.toLowerCase();
+        const text = `${movement.product.nombre} ${movement.usuario} ${movement.observacion || ""} ${editHistoryText(movement)} ${voidHistoryText(movement)}`.toLowerCase();
         return text.includes(search.toLowerCase());
       });
       const rows = [
-        ["Producto", "Tipo", "Cantidad", "Unidad", "Fecha", "Vencimiento", "Responsable", "Observación", "Motivos de edición"],
+        ["Producto", "Tipo", "Cantidad", "Unidad", "Fecha", "Vencimiento", "Responsable", "Observación", "Estado", "Motivo de anulación", "Motivos de edición"],
         ...matchingMovements.map((movement) => [
           movement.product.nombre,
           movementTypeText(movement.type),
@@ -112,6 +118,10 @@ export default function HistoryPage() {
           expiryText(movement),
           movement.usuario,
           movement.observacion || "",
+          movement.anulacion ? "Anulado" : "Activo",
+          movement.anulacion
+            ? `${movement.anulacion.fecha}: ${movement.anulacion.comentario} (${movement.anulacion.usuario})`
+            : "",
           (movement.ediciones || []).map((edit) => `${edit.fecha}: ${edit.comentario} (${edit.cantidadAnterior} -> ${edit.cantidadNueva}, ${edit.usuario})`).join("\n"),
         ]),
       ];
@@ -186,12 +196,49 @@ export default function HistoryPage() {
     }
   }
 
+  function startVoiding(movement) {
+    setVoiding(movement);
+    setVoidComment("");
+  }
+
+  async function saveVoid(event) {
+    event.preventDefault();
+    if (!voiding || !voidComment.trim()) return;
+    setSavingVoid(true);
+    try {
+      await inventoryService.voidMovement(voiding.id, {
+        comentario: voidComment.trim(),
+      });
+      setVoiding(null);
+      await reload();
+      await Swal.fire({
+        icon: "success",
+        title: "Movimiento anulado",
+        text: "Se revirtió el stock y el registro quedó en el historial.",
+        timer: 1800,
+        showConfirmButton: false,
+        background: "#1e2b40",
+        color: "#eef4fc",
+      });
+    } catch (requestError) {
+      await Swal.fire({
+        icon: "error",
+        title: "No se pudo anular el movimiento",
+        text: getErrorMessage(requestError),
+        background: "#1e2b40",
+        color: "#eef4fc",
+      });
+    } finally {
+      setSavingVoid(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-7xl">
       <header className="mb-6">
         <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#20b9f1]">Bitácora</p>
         <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#f1f6fc]">Historial de Movimientos</h1>
-        <p className="mt-1 text-xs text-[#8fa4bf]">Revisa cada entrada y salida registrada.</p>
+        <p className="mt-1 text-xs text-[#8fa4bf]">Revisa y corrige los movimientos de stock registrados.</p>
       </header>
 
       <section className="overflow-hidden rounded-2xl border border-[#304158] bg-[#1e2b40] shadow-xl shadow-black/10">
@@ -269,7 +316,7 @@ export default function HistoryPage() {
                       <p className="mt-1 truncate text-[10px] text-[#8fa4bf]">{movementLabel} · por {movement.usuario}</p>
                     </div>
                   </div>
-                  <p className={`pl-[52px] text-sm font-bold sm:pl-0 ${incoming ? "text-[#21d5a5]" : "text-[#ff7483]"}`}>
+                  <p className={`pl-[52px] text-sm font-bold sm:pl-0 ${incoming ? "text-[#21d5a5]" : "text-[#ff7483]"} ${movement.anulacion ? "line-through opacity-60" : ""}`}>
                     {incoming ? "+" : "−"}{Math.abs(Number(movement.cantidad))} {movement.product.unidadMedida}
                   </p>
                   <div className="pl-[52px] sm:pl-0">
@@ -284,20 +331,39 @@ export default function HistoryPage() {
                         </li>)}
                       </ul>
                     </details>}
+                    {movement.anulacion && <details className="mt-1 text-[10px] text-[#ff9ca5]">
+                      <summary className="cursor-pointer">Anulado: {movement.anulacion.comentario}</summary>
+                      <p className="mt-1 text-[#aebed2]">
+                        {dateTimeText(movement.anulacion.fecha)} · {movement.anulacion.usuario}: {movement.anulacion.comentario}
+                      </p>
+                    </details>}
                   </div>
                   <div className="pl-[52px] sm:pl-0">
                     <p className="text-[9px] text-[#8193ac]">Caducidad del lote</p>
                     <p className="mt-1 text-[11px] text-[#d3dfed]">{expiryText(movement)}</p>
                   </div>
-                  <button
-                    type="button"
-                    aria-label={`Editar stock de ${movement.product.nombre}`}
-                    title="Editar cantidad y registrar motivo"
-                    onClick={() => startEditing(movement)}
-                    className="justify-self-end rounded-lg p-2 text-[#20b9f1] hover:bg-[#14334a]"
-                  >
-                    <Pencil size={15} />
-                  </button>
+                  {movement.anulacion
+                    ? <span className="justify-self-end rounded-full border border-[#75404b] bg-[#3b2b3a] px-2.5 py-1 text-[9px] font-bold uppercase tracking-wide text-[#ff9ca5]">Anulado</span>
+                    : <div className="flex justify-self-end">
+                      <button
+                        type="button"
+                        aria-label={`Editar stock de ${movement.product.nombre}`}
+                        title="Editar cantidad y registrar motivo"
+                        onClick={() => startEditing(movement)}
+                        className="rounded-lg p-2 text-[#20b9f1] hover:bg-[#14334a]"
+                      >
+                        <Pencil size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Anular movimiento de ${movement.product.nombre}`}
+                        title="Anular y revertir stock"
+                        onClick={() => startVoiding(movement)}
+                        className="rounded-lg p-2 text-[#ff7483] hover:bg-[#3b2b3a]"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>}
                 </article>
               );
             })}
@@ -338,6 +404,32 @@ export default function HistoryPage() {
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} disabled={savingEdit} className="rounded-xl border border-[#34445c] px-4 py-2.5 text-xs font-semibold text-[#c5d3e4]">Cancelar</button>
             <button type="submit" disabled={savingEdit || !editComment.trim() || !editQuantity} className="rounded-xl bg-gradient-to-r from-[#0788d1] to-[#13aee8] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">{savingEdit ? "Guardando..." : "Guardar edición"}</button>
+          </div>
+        </form>
+      </div>}
+      {voiding && <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" role="presentation">
+        <form onSubmit={saveVoid} className="w-full max-w-md space-y-4 rounded-2xl border border-[#75404b] bg-[#1e2b40] p-5 shadow-2xl">
+          <div>
+            <h2 className="text-lg font-bold text-[#eef4fc]">Anular movimiento</h2>
+            <p className="mt-1 text-xs text-[#8fa4bf]">{voiding.product.nombre} · {movementTypeText(voiding.type)}</p>
+            <p className="mt-2 text-xs text-[#ffb2ba]">Se revertirá el stock. El registro y el motivo quedarán visibles en el historial.</p>
+          </div>
+          <label className="block text-xs font-semibold text-[#d9e3f0]">
+            Motivo de la anulación <span className="text-[#ff7483]">*</span>
+            <textarea
+              autoFocus
+              required
+              maxLength="500"
+              minLength="1"
+              value={voidComment}
+              onChange={(event) => setVoidComment(event.target.value)}
+              placeholder="Ej. Movimiento duplicado o carga incorrecta"
+              className="mt-2 min-h-24 w-full rounded-xl border border-[#34445c] bg-[#0f1a2e] px-3 py-3 text-sm text-[#edf5ff] placeholder:text-[#61738d]"
+            />
+          </label>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setVoiding(null)} disabled={savingVoid} className="rounded-xl border border-[#34445c] px-4 py-2.5 text-xs font-semibold text-[#c5d3e4]">Cancelar</button>
+            <button type="submit" disabled={savingVoid || !voidComment.trim()} className="rounded-xl bg-[#b94758] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">{savingVoid ? "Anulando..." : "Anular movimiento"}</button>
           </div>
         </form>
       </div>}

@@ -5,7 +5,14 @@ from django.db.models import F
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
-from .models import Batch, Movement, MovementAllocation, MovementEdit, Product
+from .models import (
+    Batch,
+    Movement,
+    MovementAllocation,
+    MovementEdit,
+    MovementVoid,
+    Product,
+)
 
 
 @transaction.atomic
@@ -95,6 +102,8 @@ def edit_movement(movement, cantidad, comentario, usuario):
         raise NotFound("Movimiento no encontrado.") from exc
 
     old_quantity = movement.cantidad
+    if MovementVoid.objects.filter(movement=movement).exists():
+        raise ValidationError({"movement": "No se puede editar un movimiento anulado."})
     if cantidad == 0:
         raise ValidationError({"cantidad": "La cantidad debe ser distinta de cero."})
 
@@ -227,4 +236,111 @@ def edit_movement(movement, cantidad, comentario, usuario):
     )
     movement.cantidad = cantidad
     movement.save(update_fields=["cantidad"])
+    return movement
+
+
+@transaction.atomic
+def void_movement(movement, comentario, usuario):
+    try:
+        product = Product.objects.select_for_update().get(pk=movement.product_id)
+        movement = Movement.objects.select_for_update().get(pk=movement.pk)
+    except (Product.DoesNotExist, Movement.DoesNotExist) as exc:
+        raise NotFound("Movimiento no encontrado.") from exc
+
+    if MovementVoid.objects.filter(movement=movement).exists():
+        raise ValidationError({"movement": "Este movimiento ya está anulado."})
+
+    allocations = list(
+        MovementAllocation.objects.select_for_update()
+        .filter(movement=movement)
+        .order_by("batch_id")
+    )
+    quantity = abs(movement.cantidad)
+    if allocations and sum(
+        (allocation.cantidad for allocation in allocations),
+        start=Decimal("0"),
+    ) != quantity:
+        raise ValidationError(
+            {
+                "movement":
+                    "No se puede anular con seguridad: el movimiento no tiene asignaciones de lote completas."
+            }
+        )
+
+    increases_stock = movement.type == Movement.Type.IN or (
+        movement.type == Movement.Type.ADJUST and movement.cantidad > 0
+    )
+    if allocations:
+        batches = {
+            batch.pk: batch
+            for batch in Batch.objects.select_for_update().filter(
+                pk__in=[allocation.batch_id for allocation in allocations]
+            )
+        }
+
+        for allocation in allocations:
+            batch = batches[allocation.batch_id]
+            if increases_stock:
+                if (
+                    batch.stock_actual < allocation.cantidad
+                    or batch.cantidad_inicial < allocation.cantidad
+                ):
+                    raise ValidationError(
+                        {
+                            "movement":
+                                "No se puede anular: parte del lote asociado ya fue utilizada."
+                        }
+                    )
+                batch.stock_actual -= allocation.cantidad
+                batch.cantidad_inicial -= allocation.cantidad
+            else:
+                if batch.stock_actual + allocation.cantidad > batch.cantidad_inicial:
+                    raise ValidationError(
+                        {
+                            "movement":
+                                "No se puede anular: el lote asociado no permite restaurar esa cantidad."
+                        }
+                    )
+                batch.stock_actual += allocation.cantidad
+            batch.save(update_fields=["cantidad_inicial", "stock_actual", "updated_at"])
+    elif increases_stock:
+        batches = list(
+            Batch.objects.select_for_update()
+            .filter(product=product, stock_actual__gt=0)
+            .order_by(
+                F("fecha_vencimiento").asc(nulls_last=True),
+                "fecha_ingreso",
+                "created_at",
+                "id",
+            )
+        )
+        if quantity > sum((batch.stock_actual for batch in batches), start=Decimal("0")):
+            raise ValidationError(
+                {"movement": "No se puede anular: no hay stock disponible para revertir el ingreso."}
+            )
+        remaining = quantity
+        for batch in batches:
+            reduction = min(batch.stock_actual, remaining)
+            batch.stock_actual -= reduction
+            batch.cantidad_inicial -= reduction
+            batch.save(update_fields=["cantidad_inicial", "stock_actual", "updated_at"])
+            remaining -= reduction
+            if not remaining:
+                break
+    else:
+        Batch.objects.create(
+            product=product,
+            cantidad_inicial=quantity,
+            stock_actual=quantity,
+            fecha_ingreso=timezone.localdate(movement.fecha),
+            fecha_vencimiento=movement.fecha_vencimiento,
+        )
+
+    product.stock_actual += -quantity if increases_stock else quantity
+    product.save(update_fields=["stock_actual", "updated_at"])
+    MovementVoid.objects.create(
+        movement=movement,
+        comentario=comentario,
+        usuario=usuario,
+    )
     return movement

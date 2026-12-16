@@ -129,3 +129,14 @@ class MovementEdit(models.Model):
 
     class Meta:
         ordering = ["-fecha", "-id"]
+
+
+class MovementVoid(models.Model):
+    movement = models.OneToOneField(
+        Movement,
+        on_delete=models.CASCADE,
+        related_name="anulacion",
+    )
+    comentario = models.CharField(max_length=500)
+    usuario = models.CharField(max_length=120)
+    fecha = models.DateTimeField(default=timezone.now)

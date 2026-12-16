@@ -10,4 +10,5 @@ export const inventoryService = {
   getMovements: async (params = {}) => (await api.get("/movements", { params })).data,
   createMovement: async (data) => (await api.post("/movements", data)).data,
   updateMovement: async (id, data) => (await api.patch(`/movements/${id}`, data)).data,
+  voidMovement: async (id, data) => (await api.delete(`/movements/${id}`, { data })).data,
 };

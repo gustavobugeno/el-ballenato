@@ -2,7 +2,14 @@ from rest_framework import serializers
 
 from django.db.models import F
 
-from .models import Batch, Movement, MovementAllocation, MovementEdit, Product
+from .models import (
+    Batch,
+    Movement,
+    MovementAllocation,
+    MovementEdit,
+    MovementVoid,
+    Product,
+)
 
 
 class BatchSerializer(serializers.ModelSerializer):
@@ -110,6 +117,12 @@ class MovementEditSerializer(serializers.ModelSerializer):
         fields = ["cantidadAnterior", "cantidadNueva", "comentario", "usuario", "fecha"]
 
 
+class MovementVoidSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MovementVoid
+        fields = ["comentario", "usuario", "fecha"]
+
+
 class MovementSerializer(serializers.ModelSerializer):
     productId = serializers.PrimaryKeyRelatedField(
         source="product",
@@ -122,6 +135,7 @@ class MovementSerializer(serializers.ModelSerializer):
     )
     lotes = MovementBatchSerializer(many=True, read_only=True)
     ediciones = MovementEditSerializer(many=True, read_only=True)
+    anulacion = MovementVoidSerializer(read_only=True, allow_null=True)
     createdAt = serializers.DateTimeField(source="created_at", read_only=True)
     observacion = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=500)
     usuario = serializers.CharField(max_length=120, read_only=True)
@@ -138,6 +152,7 @@ class MovementSerializer(serializers.ModelSerializer):
             "fechaVencimiento",
             "lotes",
             "ediciones",
+            "anulacion",
             "observacion",
             "usuario",
             "createdAt",
@@ -179,4 +194,15 @@ class MovementEditRequestSerializer(serializers.Serializer):
     def validate_comentario(self, value):
         if not value:
             raise serializers.ValidationError("El comentario es obligatorio.")
+        return value
+
+
+class MovementVoidRequestSerializer(serializers.Serializer):
+    comentario = serializers.CharField(
+        max_length=500, allow_blank=False, trim_whitespace=True
+    )
+
+    def validate_comentario(self, value):
+        if not value:
+            raise serializers.ValidationError("El motivo de anulación es obligatorio.")
         return value

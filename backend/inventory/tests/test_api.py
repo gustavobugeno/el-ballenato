@@ -8,7 +8,14 @@ from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 
-from inventory.models import Batch, Movement, MovementAllocation, MovementEdit, Product
+from inventory.models import (
+    Batch,
+    Movement,
+    MovementAllocation,
+    MovementEdit,
+    MovementVoid,
+    Product,
+)
 
 
 class InventoryApiTests(APITestCase):
@@ -298,6 +305,169 @@ class InventoryApiTests(APITestCase):
             Decimal("2.000"),
         )
         self.assertEqual(MovementEdit.objects.count(), 0)
+
+    def test_movement_void_requires_reason_and_reverses_inflow(self):
+        created = self.client.post(
+            "/api/movements",
+            {
+                "productId": str(self.product.id),
+                "type": "IN",
+                "cantidad": "3.000",
+            },
+            format="json",
+        )
+        movement_id = created.data["id"]
+
+        missing_reason = self.client.delete(
+            f"/api/movements/{movement_id}",
+            {},
+            format="json",
+        )
+        self.assertEqual(missing_reason.status_code, 400)
+        self.assertEqual(MovementVoid.objects.count(), 0)
+
+        response = self.client.delete(
+            f"/api/movements/{movement_id}",
+            {"comentario": "Movimiento duplicado"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.product.refresh_from_db()
+        movement = Movement.objects.get(pk=movement_id)
+        allocation = MovementAllocation.objects.get(movement=movement)
+        allocation.batch.refresh_from_db()
+        self.assertEqual(self.product.stock_actual, Decimal("5.000"))
+        self.assertEqual(allocation.batch.stock_actual, Decimal("0.000"))
+        self.assertEqual(allocation.batch.cantidad_inicial, Decimal("0.000"))
+        self.assertEqual(Movement.objects.count(), 1)
+        self.assertEqual(response.data["anulacion"]["comentario"], "Movimiento duplicado")
+        self.assertEqual(response.data["anulacion"]["usuario"], "rosa")
+
+        edit_response = self.client.patch(
+            f"/api/movements/{movement_id}",
+            {"cantidad": "4.000", "comentario": "Editar anulada"},
+            format="json",
+        )
+        self.assertEqual(edit_response.status_code, 400)
+        self.assertEqual(MovementVoid.objects.count(), 1)
+
+    def test_voiding_outflow_restores_stock_to_allocated_batch(self):
+        created = self.client.post(
+            "/api/movements",
+            {
+                "productId": str(self.product.id),
+                "type": "OUT",
+                "cantidad": "2.000",
+            },
+            format="json",
+        )
+
+        response = self.client.delete(
+            f"/api/movements/{created.data['id']}",
+            {"comentario": "Salida ingresada por error"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.product.refresh_from_db()
+        self.batch.refresh_from_db()
+        self.assertEqual(self.product.stock_actual, Decimal("5.000"))
+        self.assertEqual(self.batch.stock_actual, Decimal("5.000"))
+        self.assertEqual(response.data["anulacion"]["comentario"], "Salida ingresada por error")
+
+    def test_inflow_cannot_be_voided_after_its_batch_stock_was_consumed(self):
+        created = self.client.post(
+            "/api/movements",
+            {
+                "productId": str(self.product.id),
+                "type": "IN",
+                "cantidad": "2.000",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/movements",
+            {
+                "productId": str(self.product.id),
+                "type": "OUT",
+                "cantidad": "6.000",
+            },
+            format="json",
+        )
+
+        response = self.client.delete(
+            f"/api/movements/{created.data['id']}",
+            {"comentario": "Cancelar la entrada"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock_actual, Decimal("1.000"))
+        self.assertEqual(MovementVoid.objects.count(), 0)
+
+    def test_movement_cannot_be_voided_twice(self):
+        created = self.client.post(
+            "/api/movements",
+            {
+                "productId": str(self.product.id),
+                "type": "IN",
+                "cantidad": "1.000",
+            },
+            format="json",
+        )
+        url = f"/api/movements/{created.data['id']}"
+        payload = {"comentario": "Registro incorrecto"}
+
+        first_response = self.client.delete(url, payload, format="json")
+        second_response = self.client.delete(url, payload, format="json")
+
+        self.assertEqual(first_response.status_code, 200)
+        self.assertEqual(second_response.status_code, 400)
+        self.assertEqual(MovementVoid.objects.count(), 1)
+
+    def test_legacy_inflow_without_batch_allocations_can_be_voided_safely(self):
+        movement = Movement.objects.create(
+            product=self.product,
+            type=Movement.Type.IN,
+            cantidad=Decimal("2.000"),
+            usuario="Rosa",
+        )
+
+        response = self.client.delete(
+            f"/api/movements/{movement.id}",
+            {"comentario": "Anular movimiento antiguo"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.product.refresh_from_db()
+        self.batch.refresh_from_db()
+        self.assertEqual(self.product.stock_actual, Decimal("3.000"))
+        self.assertEqual(self.batch.stock_actual, Decimal("3.000"))
+
+    def test_legacy_outflow_without_batch_allocations_creates_restoration_batch(self):
+        movement = Movement.objects.create(
+            product=self.product,
+            type=Movement.Type.OUT,
+            cantidad=Decimal("2.000"),
+            usuario="Rosa",
+        )
+
+        response = self.client.delete(
+            f"/api/movements/{movement.id}",
+            {"comentario": "Anular salida antigua"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.stock_actual, Decimal("7.000"))
+        self.assertEqual(
+            Batch.objects.filter(product=self.product).order_by("-created_at").first().stock_actual,
+            Decimal("2.000"),
+        )
 
     def test_dashboard_returns_summary_and_chart_data(self):
         response = self.client.get("/api/dashboard/stats")
