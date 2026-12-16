@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from django.db.models import F
 
-from .models import Batch, Movement, MovementAllocation, Product
+from .models import Batch, Movement, MovementAllocation, MovementEdit, Product
 
 
 class BatchSerializer(serializers.ModelSerializer):
@@ -97,6 +97,19 @@ class MovementBatchSerializer(serializers.ModelSerializer):
         fields = ["loteId", "cantidad", "fechaVencimiento"]
 
 
+class MovementEditSerializer(serializers.ModelSerializer):
+    cantidadAnterior = serializers.DecimalField(
+        source="cantidad_anterior", max_digits=12, decimal_places=3, read_only=True
+    )
+    cantidadNueva = serializers.DecimalField(
+        source="cantidad_nueva", max_digits=12, decimal_places=3, read_only=True
+    )
+
+    class Meta:
+        model = MovementEdit
+        fields = ["cantidadAnterior", "cantidadNueva", "comentario", "usuario", "fecha"]
+
+
 class MovementSerializer(serializers.ModelSerializer):
     productId = serializers.PrimaryKeyRelatedField(
         source="product",
@@ -108,6 +121,7 @@ class MovementSerializer(serializers.ModelSerializer):
         source="fecha_vencimiento", required=False, allow_null=True
     )
     lotes = MovementBatchSerializer(many=True, read_only=True)
+    ediciones = MovementEditSerializer(many=True, read_only=True)
     createdAt = serializers.DateTimeField(source="created_at", read_only=True)
     observacion = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=500)
     usuario = serializers.CharField(max_length=120, read_only=True)
@@ -123,6 +137,7 @@ class MovementSerializer(serializers.ModelSerializer):
             "fecha",
             "fechaVencimiento",
             "lotes",
+            "ediciones",
             "observacion",
             "usuario",
             "createdAt",
@@ -153,3 +168,15 @@ class MovementSerializer(serializers.ModelSerializer):
                 }
             )
         return attrs
+
+
+class MovementEditRequestSerializer(serializers.Serializer):
+    cantidad = serializers.DecimalField(max_digits=12, decimal_places=3)
+    comentario = serializers.CharField(
+        max_length=500, allow_blank=False, trim_whitespace=True
+    )
+
+    def validate_comentario(self, value):
+        if not value:
+            raise serializers.ValidationError("El comentario es obligatorio.")
+        return value

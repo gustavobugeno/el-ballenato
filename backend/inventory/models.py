@@ -113,3 +113,19 @@ class MovementAllocation(models.Model):
 
     def __str__(self):
         return f"{self.movement_id} · {self.batch_id} · {self.cantidad}"
+
+
+class MovementEdit(models.Model):
+    movement = models.ForeignKey(
+        Movement,
+        on_delete=models.CASCADE,
+        related_name="ediciones",
+    )
+    cantidad_anterior = models.DecimalField(max_digits=12, decimal_places=3)
+    cantidad_nueva = models.DecimalField(max_digits=12, decimal_places=3)
+    comentario = models.CharField(max_length=500)
+    usuario = models.CharField(max_length=120)
+    fecha = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-fecha", "-id"]

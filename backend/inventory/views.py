@@ -9,8 +9,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Batch, Movement, Product
-from .serializers import MovementSerializer, ProductSerializer
-from .services import create_movement
+from .serializers import (
+    MovementEditRequestSerializer,
+    MovementSerializer,
+    ProductSerializer,
+)
+from .services import create_movement, edit_movement
 
 
 class ProductListCreateView(generics.ListCreateAPIView):
@@ -81,7 +85,7 @@ class MovementListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         queryset = Movement.objects.select_related("product").prefetch_related(
-            "lotes__batch"
+            "lotes__batch", "ediciones"
         )
         product_id = self.request.query_params.get("productId")
         movement_type = self.request.query_params.get("type")
@@ -146,6 +150,27 @@ class MovementListCreateView(generics.ListCreateAPIView):
         return Response(self.get_serializer(movement).data, status=201)
 
 
+class MovementDetailView(generics.RetrieveUpdateAPIView):
+    queryset = Movement.objects.select_related("product").prefetch_related(
+        "lotes__batch", "ediciones"
+    )
+    serializer_class = MovementSerializer
+    http_method_names = ["get", "patch", "head", "options"]
+
+    def partial_update(self, request, *args, **kwargs):
+        movement = self.get_object()
+        serializer = MovementEditRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        movement = edit_movement(
+            movement,
+            serializer.validated_data["cantidad"],
+            serializer.validated_data["comentario"],
+            request.user.get_username(),
+        )
+        movement = self.get_queryset().get(pk=movement.pk)
+        return Response(self.get_serializer(movement).data)
+
+
 class DashboardStatsView(APIView):
     def get(self, request):
         products = list(Product.objects.order_by("nombre"))
@@ -168,7 +193,7 @@ class DashboardStatsView(APIView):
         ).distinct().count()
         recent_movements = (
             Movement.objects.select_related("product")
-            .prefetch_related("lotes__batch")
+            .prefetch_related("lotes__batch", "ediciones")
             .order_by("-fecha")[:8]
         )
         return Response(

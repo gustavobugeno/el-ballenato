@@ -8,7 +8,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework.test import APITestCase
 
-from inventory.models import Batch, Movement, MovementAllocation, Product
+from inventory.models import Batch, Movement, MovementAllocation, MovementEdit, Product
 
 
 class InventoryApiTests(APITestCase):
@@ -200,6 +200,104 @@ class InventoryApiTests(APITestCase):
         self.product.refresh_from_db()
         self.assertEqual(self.product.stock_actual, Decimal("5.000"))
         self.assertEqual(Movement.objects.count(), 0)
+
+    def test_movement_edit_requires_comment_and_records_audit(self):
+        created = self.client.post(
+            "/api/movements",
+            {
+                "productId": str(self.product.id),
+                "type": "IN",
+                "cantidad": "3.000",
+            },
+            format="json",
+        )
+        movement_id = created.data["id"]
+
+        missing_comment = self.client.patch(
+            f"/api/movements/{movement_id}",
+            {"cantidad": "4.000"},
+            format="json",
+        )
+        self.assertEqual(missing_comment.status_code, 400)
+        self.assertEqual(MovementEdit.objects.count(), 0)
+
+        response = self.client.patch(
+            f"/api/movements/{movement_id}",
+            {"cantidad": "4.000", "comentario": "Error de tipeo"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.product.refresh_from_db()
+        movement = Movement.objects.get(pk=movement_id)
+        allocation = MovementAllocation.objects.get(movement=movement)
+        allocation.batch.refresh_from_db()
+        self.assertEqual(self.product.stock_actual, Decimal("9.000"))
+        self.assertEqual(movement.cantidad, Decimal("4.000"))
+        self.assertEqual(allocation.batch.stock_actual, Decimal("4.000"))
+        self.assertEqual(response.data["ediciones"][0]["cantidadAnterior"], "3.000")
+        self.assertEqual(response.data["ediciones"][0]["comentario"], "Error de tipeo")
+        self.assertEqual(response.data["ediciones"][0]["usuario"], "rosa")
+
+    def test_reducing_outflow_restores_stock_to_its_allocated_batch(self):
+        created = self.client.post(
+            "/api/movements",
+            {
+                "productId": str(self.product.id),
+                "type": "OUT",
+                "cantidad": "2.000",
+            },
+            format="json",
+        )
+
+        response = self.client.patch(
+            f"/api/movements/{created.data['id']}",
+            {"cantidad": "1.000", "comentario": "Cantidad informada incorrectamente"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.product.refresh_from_db()
+        self.batch.refresh_from_db()
+        self.assertEqual(self.product.stock_actual, Decimal("4.000"))
+        self.assertEqual(self.batch.stock_actual, Decimal("4.000"))
+        self.assertEqual(
+            MovementAllocation.objects.get(movement_id=created.data["id"]).cantidad,
+            Decimal("1.000"),
+        )
+
+    def test_inflow_cannot_be_reduced_below_stock_already_used(self):
+        created_inflow = self.client.post(
+            "/api/movements",
+            {
+                "productId": str(self.product.id),
+                "type": "IN",
+                "cantidad": "2.000",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/movements",
+            {
+                "productId": str(self.product.id),
+                "type": "OUT",
+                "cantidad": "7.000",
+            },
+            format="json",
+        )
+
+        response = self.client.patch(
+            f"/api/movements/{created_inflow.data['id']}",
+            {"cantidad": "1.000", "comentario": "Corregir cantidad"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            Movement.objects.get(pk=created_inflow.data["id"]).cantidad,
+            Decimal("2.000"),
+        )
+        self.assertEqual(MovementEdit.objects.count(), 0)
 
     def test_dashboard_returns_summary_and_chart_data(self):
         response = self.client.get("/api/dashboard/stats")

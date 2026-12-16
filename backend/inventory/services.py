@@ -5,7 +5,7 @@ from django.db.models import F
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
-from .models import Batch, Movement, MovementAllocation, Product
+from .models import Batch, Movement, MovementAllocation, MovementEdit, Product
 
 
 @transaction.atomic
@@ -83,4 +83,148 @@ def create_movement(validated_data):
             for batch, allocated in allocations
         ]
     )
+    return movement
+
+
+@transaction.atomic
+def edit_movement(movement, cantidad, comentario, usuario):
+    try:
+        product = Product.objects.select_for_update().get(pk=movement.product_id)
+        movement = Movement.objects.select_for_update().get(pk=movement.pk)
+    except (Product.DoesNotExist, Movement.DoesNotExist) as exc:
+        raise NotFound("Movimiento no encontrado.") from exc
+
+    old_quantity = movement.cantidad
+    if cantidad == 0:
+        raise ValidationError({"cantidad": "La cantidad debe ser distinta de cero."})
+
+    impact_sign = (
+        1 if movement.type == Movement.Type.IN
+        else -1 if movement.type == Movement.Type.OUT
+        else (1 if old_quantity > 0 else -1)
+    )
+    if movement.type != Movement.Type.ADJUST and cantidad <= 0:
+        raise ValidationError({"cantidad": "La cantidad debe ser mayor que cero."})
+    if movement.type == Movement.Type.ADJUST and (cantidad > 0) != (old_quantity > 0):
+        raise ValidationError(
+            {"cantidad": "No se puede cambiar el sentido del ajuste al editarlo."}
+        )
+
+    quantity_difference = abs(cantidad) - abs(old_quantity)
+    if quantity_difference:
+        allocations = list(
+            MovementAllocation.objects.select_for_update()
+            .filter(movement=movement)
+            .select_related("batch")
+            .order_by("batch__fecha_vencimiento", "batch__fecha_ingreso", "batch_id")
+        )
+        if impact_sign > 0 and quantity_difference > 0:
+            if allocations:
+                allocation = allocations[0]
+                batch = Batch.objects.select_for_update().get(pk=allocation.batch_id)
+                batch.cantidad_inicial += quantity_difference
+                batch.stock_actual += quantity_difference
+                batch.save(update_fields=["cantidad_inicial", "stock_actual", "updated_at"])
+                allocation.cantidad += quantity_difference
+                allocation.save(update_fields=["cantidad"])
+            else:
+                batch = Batch.objects.create(
+                    product=product,
+                    cantidad_inicial=quantity_difference,
+                    stock_actual=quantity_difference,
+                    fecha_ingreso=timezone.localdate(movement.fecha),
+                    fecha_vencimiento=movement.fecha_vencimiento,
+                )
+                MovementAllocation.objects.create(
+                    movement=movement, batch=batch, cantidad=quantity_difference
+                )
+        elif impact_sign > 0:
+            remaining = -quantity_difference
+            for allocation in allocations:
+                batch = Batch.objects.select_for_update().get(pk=allocation.batch_id)
+                reduction = min(allocation.cantidad, remaining)
+                if batch.stock_actual < reduction:
+                    raise ValidationError(
+                        {"cantidad": "No se puede reducir el ingreso: parte de ese lote ya fue utilizada."}
+                    )
+                batch.stock_actual -= reduction
+                batch.cantidad_inicial -= reduction
+                batch.save(update_fields=["cantidad_inicial", "stock_actual", "updated_at"])
+                allocation.cantidad -= reduction
+                if allocation.cantidad:
+                    allocation.save(update_fields=["cantidad"])
+                else:
+                    allocation.delete()
+                remaining -= reduction
+                if not remaining:
+                    break
+            if remaining:
+                raise ValidationError(
+                    {"cantidad": "No se puede reducir el ingreso por debajo de lo asignado al lote."}
+                )
+        elif quantity_difference > 0:
+            batches = list(
+                Batch.objects.select_for_update()
+                .filter(product=product, stock_actual__gt=0)
+                .order_by(
+                    F("fecha_vencimiento").asc(nulls_last=True),
+                    "fecha_ingreso",
+                    "created_at",
+                    "id",
+                )
+            )
+            if quantity_difference > sum(
+                (batch.stock_actual for batch in batches), start=Decimal("0")
+            ):
+                raise ValidationError({"cantidad": "La salida supera el stock disponible."})
+
+            remaining = quantity_difference
+            for batch in batches:
+                allocated = min(batch.stock_actual, remaining)
+                if allocated:
+                    batch.stock_actual -= allocated
+                    batch.save(update_fields=["stock_actual", "updated_at"])
+                    allocation, created = MovementAllocation.objects.get_or_create(
+                        movement=movement,
+                        batch=batch,
+                        defaults={"cantidad": allocated},
+                    )
+                    if not created:
+                        allocation.cantidad += allocated
+                        allocation.save(update_fields=["cantidad"])
+                    remaining -= allocated
+                if not remaining:
+                    break
+        else:
+            remaining = -quantity_difference
+            for allocation in allocations:
+                restoration = min(allocation.cantidad, remaining)
+                batch = Batch.objects.select_for_update().get(pk=allocation.batch_id)
+                batch.stock_actual += restoration
+                batch.save(update_fields=["stock_actual", "updated_at"])
+                allocation.cantidad -= restoration
+                if allocation.cantidad:
+                    allocation.save(update_fields=["cantidad"])
+                else:
+                    allocation.delete()
+                remaining -= restoration
+                if not remaining:
+                    break
+            if remaining:
+                raise ValidationError(
+                    {"cantidad": "No se puede reducir la salida por debajo de lo asignado a sus lotes."}
+                )
+
+        product.stock_actual += Decimal(impact_sign) * quantity_difference
+        product.save(update_fields=["stock_actual", "updated_at"])
+
+    MovementEdit.objects.create(
+        movement=movement,
+        cantidad_anterior=old_quantity,
+        cantidad_nueva=cantidad,
+        comentario=comentario,
+        usuario=usuario,
+    )
+    movement.cantidad = cantidad
+    movement.save(update_fields=["cantidad"])
     return movement
